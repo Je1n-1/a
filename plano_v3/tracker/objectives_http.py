@@ -35,6 +35,21 @@ def detail(conn, ident):
     return objectives.detail(conn, ident)
 
 
+@api.get('/<int:ident>/projects')
+@endpoint()
+def linked_projects(conn, ident):
+    return {'projects': objectives.linked_projects(conn, ident)}
+
+
+@api.put('/<int:ident>/projects')
+@endpoint(True)
+def set_projects(conn, ident):
+    data = body()
+    return objectives.set_linked_projects(
+        conn, ident, data.get('project_ids', []), data.get('version')
+    )
+
+
 @api.get('/<int:ident>/document')
 @endpoint()
 def document(conn, ident):

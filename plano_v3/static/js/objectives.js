@@ -68,6 +68,30 @@ function taskRow(t) {
     <div class="task-time"><small>Previstas</small>${hours(t.planned_minutes*60)}</div><div class="task-time"><small>Registradas</small>${t.source?hours(t.effective_seconds):'—'}</div>
     <div class="objective-task-controls"><button class="objective-status ${t.status}" data-action="task" data-task-id="${t.id}" aria-label="Estado e revisão de ${esc(t.title)}">${labels[t.status]} <span aria-hidden="true">⌄</span></button>${t.needs_review?'<span class="objective-review-flag">⚑ Revisar depois</span>':''}</div></article>`;
 }
+function linkedProjectsSection(o) {
+  const projects = o.projects || [];
+  const rows = projects.map(p => {
+    const count = Number(p.step_count) || 0;
+    const completed = Number(p.completed_steps) || 0;
+    const pct = count ? Math.round(100 * completed / count) : 0;
+    const statusText = p.deleted_at ? 'Na lixeira' : p.archived_at ? 'Arquivado' : labels[p.status] || p.status;
+    const statusClass = p.deleted_at || p.archived_at ? 'inactive' : p.status;
+    const url = p.archived_at || p.deleted_at ? `/projects?archived=1&project=${p.id}` : `/projects?project=${p.id}`;
+    return `<article class="objective-linked-project">
+      <div class="objective-linked-project-heading"><div><h3>${esc(p.name)}</h3><span class="objective-project-status ${statusClass}">${esc(statusText)}</span></div>
+        <a class="text-button" href="${url}">Abrir projeto ↗</a></div>
+      <div class="objective-project-meta"><span>${completed} de ${count} etapas concluídas</span><strong>${duration(p.effective_seconds)} registrados</strong></div>
+      <progress max="100" value="${pct}" aria-label="${pct}% das etapas do projeto concluídas"></progress>
+    </article>`;
+  }).join('');
+  return `<section class="objective-linked-projects" aria-labelledby="objective-projects-title">
+    <div class="section-heading"><div><h2 id="objective-projects-title">Projetos</h2><p class="muted">Projetos que contribuem para este objetivo.</p></div>
+      ${!o.archived_at ? '<button class="button secondary small" data-action="manage-projects">Gerenciar</button>' : ''}</div>
+    ${rows || '<p class="muted objective-project-empty">Nenhum projeto vinculado a este objetivo.</p>'}
+    ${projects.some(p => p.archived_at || p.deleted_at) ? '<p class="field-help">Projetos arquivados ou na lixeira continuam vinculados e voltarão às opções quando forem restaurados.</p>' : ''}
+    <p class="field-help">O tempo vem das sessões do relógio. Ele é informativo e não altera o progresso do objetivo.</p>
+  </section>`;
+}
 function renderDetail(reset = false) {
   const o = current, panel = $('#objective-detail');
   if (!o) return;
@@ -83,7 +107,7 @@ function renderDetail(reset = false) {
       if (!filtered.length) return '';
       const isOpen = stageFilter||stateFilter||(fresh?s.completed<s.tasks.length||s.tasks.some(t=>t.needs_review):opened.has(String(s.id)));
       return `<details class="objective-stage" data-stage="${s.id}" ${isOpen?'open':''}><summary><span class="objective-stage-number ${s.completed===s.tasks.length?'done':''}">${s.completed===s.tasks.length?'✓':s.position+1}</span><div><h3>${s.position+1}. ${esc(s.title)}</h3><p>${esc(s.description)}</p></div><small><b>${s.completed} de ${s.tasks.length} afazeres</b><span>${hours(s.effective_seconds)} / ${hours(s.planned_minutes*60)}</span></small></summary><div class="objective-task-list">${filtered.map(taskRow).join('')}</div></details>`;
-    }).join('') || '<p class="muted">Nenhum afazer neste filtro.</p>'}</div>${timeExplanation()}`;
+    }).join('') || '<p class="muted">Nenhum afazer neste filtro.</p>'}</div>${linkedProjectsSection(o)}${timeExplanation()}`;
 }
 async function loadList() {
   objectives = await api('/objectives'+($('#objectives-archived').checked?'?archived=1':''));
@@ -140,6 +164,26 @@ function editMetadata() {
   const id=current.id, version=current.version;
   dialog('Editar objetivo',`<label>Objetivo<input name="title" value="${esc(current.title)}" maxlength="200" required></label><label>Resultado esperado<textarea name="description" maxlength="5000">${esc(current.description)}</textarea></label>`,async values=>refresh(await send('/objectives/'+id,{...values,version},'PATCH')));
 }
+async function openManageProjects() {
+  const obj = current;
+  let projects;
+  try { projects = await api('/projects'); }
+  catch (error) { toast(error.message); return; }
+  const linked = new Set((obj.projects || []).filter(p => !p.archived_at && !p.deleted_at).map(p => p.id));
+  const options = projects.map(p => `<label class="objective-project-option"><input type="checkbox" name="project_${p.id}" value="${p.id}" ${linked.has(p.id)?'checked':''}><span>${esc(p.name)}</span>${p.status?`<small>${esc(labels[p.status]||p.status)}</small>`:''}</label>`).join('');
+  const inactive = (obj.projects || []).filter(p => p.archived_at || p.deleted_at);
+  const content = `<p class="field-help">Selecione os projetos ligados a <strong>${esc(obj.title)}</strong>. Sessões e etapas continuam registradas na origem.</p>
+    <div class="objective-project-picker">${options || '<p class="muted">Nenhum projeto ativo disponível.</p>'}</div>
+    ${inactive.length?`<p class="field-help">${inactive.length} projeto(s) arquivado(s) ou na lixeira permanecem vinculados e não podem ser selecionados até serem restaurados.</p>`:''}`;
+  dialog('Projetos do objetivo', content, async values => {
+    const project_ids = projects.filter(p => {
+      const selected = values[`project_${p.id}`];
+      return selected === 'on' || selected === String(p.id);
+    }).map(p => p.id);
+    await refresh(await send(`/objectives/${obj.id}/projects`, {project_ids, version:obj.version}, 'PUT'));
+    toast('Projetos atualizados.');
+  });
+}
 function options() {
   const id=current.id, version=current.version, archived=!current.archived_at;
   dialog(archived?'Arquivar objetivo':'Restaurar objetivo',`<p>${archived?'O caminho sai da lista principal. Os afazeres e seus vínculos permanecem guardados.':'O caminho voltará à lista principal.'}</p>`,async()=>{
@@ -164,6 +208,7 @@ root.addEventListener('click',async event=>{
     else if(action==='jump')jump(Number(button.dataset.taskId));
     else if(action==='expand')$('#objective-detail').querySelectorAll('details[data-stage]').forEach(el=>el.open=true);
     else if(action==='metadata')editMetadata();
+    else if(action==='manage-projects')await openManageProjects();
     else if(action==='options')options();
     else if(action==='task')editTask(tasks().find(t=>t.id===Number(button.dataset.taskId)));
     else if(action==='revise')await editor.revise(current);

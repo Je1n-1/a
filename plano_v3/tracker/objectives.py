@@ -46,6 +46,64 @@ def source_map(conn):
     return {(s['kind'], s['id']): s for s in catalog(conn)}
 
 
+def linked_projects(conn, objective_id):
+    """Return projects linked to an objective, with progress and session totals."""
+    get(conn, 'objectives', objective_id)
+    rows = conn.execute("""
+        SELECT p.id,p.name,p.status,p.archived_at,p.deleted_at,
+               COALESCE(t.total,0) step_count,COALESCE(t.done,0) completed_steps,
+               COALESCE(x.seconds,0) effective_seconds,COALESCE(x.total,0) session_count,
+               op.position
+        FROM objective_projects op
+        JOIN projects p ON p.id=op.project_id
+        LEFT JOIN (SELECT project_id,COUNT(*) total,SUM(completed) done
+                   FROM project_steps GROUP BY project_id) t ON t.project_id=p.id
+        LEFT JOIN (SELECT project_id,COUNT(*) total,SUM(effective_seconds) seconds
+                   FROM study_sessions GROUP BY project_id) x ON x.project_id=p.id
+        WHERE op.objective_id=?
+        ORDER BY op.position,p.id
+    """, (objective_id,))
+    return [dict(row) for row in rows]
+
+
+def set_linked_projects(conn, ident, project_ids, obj_version):
+    """Replace active project links while retaining links to archived/trash projects."""
+    obj = get(conn, 'objectives', ident)
+    _check_version(obj, {'version': obj_version})
+    if obj['archived_at']:
+        raise DomainError('Restaure o objetivo antes de alterar projetos vinculados.', 409)
+    if not isinstance(project_ids, list):
+        raise DomainError('Envie uma lista de IDs de projetos.')
+    if any(type(pid) is not int for pid in project_ids):
+        raise DomainError('IDs de projetos devem ser inteiros.')
+    if len(project_ids) != len(set(project_ids)):
+        raise DomainError('Projetos duplicados na lista.')
+
+    previous = [dict(row) for row in conn.execute("""
+        SELECT p.id,p.archived_at,p.deleted_at,op.position
+        FROM objective_projects op JOIN projects p ON p.id=op.project_id
+        WHERE op.objective_id=? ORDER BY op.position,p.id
+    """, (ident,))]
+    previous_by_id = {row['id']: row for row in previous}
+    for pid in project_ids:
+        project = conn.execute('SELECT id,archived_at,deleted_at FROM projects WHERE id=?', (pid,)).fetchone()
+        if not project:
+            raise DomainError(f'Projeto {pid} não encontrado.')
+        if (project['archived_at'] or project['deleted_at']) and pid not in previous_by_id:
+            raise DomainError(f'Projeto {pid} está arquivado ou excluído e não pode ser vinculado.')
+
+    ordered = list(project_ids)
+    ordered.extend(row['id'] for row in previous
+                   if (row['archived_at'] or row['deleted_at']) and row['id'] not in project_ids)
+    conn.execute('DELETE FROM objective_projects WHERE objective_id=?', (ident,))
+    conn.executemany(
+        'INSERT INTO objective_projects(objective_id,project_id,position) VALUES (?,?,?)',
+        [(ident, pid, pos) for pos, pid in enumerate(ordered)]
+    )
+    conn.execute('UPDATE objectives SET updated_at=?,version=version+1 WHERE id=?', (now(), ident))
+    return detail(conn, ident)
+
+
 def key(value, label):
     if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,60}', value):
         raise DomainError(label + ': use uma chave única com letras, números, hífen ou sublinhado.')
@@ -286,6 +344,7 @@ def detail(conn, ident, sources=None):
                         or next((t for t in available if t['status'] == 'in_progress'), None)
                         or next(iter(available), None))
     obj['blocked_count'] = sum(t['status'] != 'completed' and bool(t['pending_requires']) for t in tasks)
+    obj['projects'] = linked_projects(conn, ident)
     return obj
 
 

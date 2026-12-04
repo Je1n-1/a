@@ -164,6 +164,52 @@ class ObjectiveFlows(unittest.TestCase):
         self.assertEqual(refs['step', self.step]['url'], f'/projects?project={self.project}#step-{self.step}')
         self.assertEqual(refs['topic', self.topic]['course'], 'Curso')
 
+    def test_direct_project_links_show_metrics_without_changing_objective_progress(self):
+        doc = self.document()
+        for stage in doc['objective']['stages']:
+            for task in stage['tasks']:
+                task['source'] = None
+        obj = self.create(doc)
+        self.post('/sessions/manual', {'mode': 'duration', 'date': '2026-11-04', 'duration_seconds': 1200,
+                                      'project_id': self.project, 'step_id': self.step, 'operation_key': 'project-time'})
+        result = self.client.put(f'/api/objectives/{obj["id"]}/projects', json={
+            'project_ids': [self.project], 'version': obj['version']})
+        self.assertEqual(result.status_code, 200, result.json)
+        updated = result.json
+        self.assertEqual(updated['progress'], obj['progress'])
+        self.assertEqual(updated['effective_seconds'], obj['effective_seconds'])
+        self.assertEqual(updated['projects'][0]['id'], self.project)
+        self.assertEqual(updated['projects'][0]['effective_seconds'], 1200)
+        self.assertEqual(updated['projects'][0]['completed_steps'], 0)
+        self.assertEqual(self.client.get(f'/api/objectives/{obj["id"]}/projects').json['projects'][0]['session_count'], 1)
+
+    def test_archived_and_trashed_project_links_are_preserved_but_not_selectable(self):
+        obj = self.create()
+        obj = self.client.put(f'/api/objectives/{obj["id"]}/projects', json={
+            'project_ids': [self.project], 'version': obj['version']}).json
+        self.patch(f'/projects/{self.project}', {'version': 1, 'archived': True})
+        self.assertEqual(self.client.get('/api/projects').json, [])
+        obj = self.client.put(f'/api/objectives/{obj["id"]}/projects', json={
+            'project_ids': [], 'version': obj['version']}).json
+        self.assertEqual(len(obj['projects']), 1)
+        self.assertTrue(obj['projects'][0]['archived_at'])
+        self.assertEqual(obj['projects'][0]['id'], self.project)
+        obj = self.patch(f'/objectives/{obj["id"]}', {'version': obj['version'], 'archived': True})
+        self.assertEqual(self.client.put(f'/api/objectives/{obj["id"]}/projects', json={
+            'project_ids': [], 'version': obj['version']}).status_code, 409)
+
+    def test_linked_project_cannot_be_dropped_when_moved_to_trash(self):
+        obj = self.create()
+        obj = self.client.put(f'/api/objectives/{obj["id"]}/projects', json={
+            'project_ids': [self.project], 'version': obj['version']}).json
+        response = self.client.post(f'/api/projects/{self.project}/delete', json={'version': 1})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(self.client.get('/api/projects').json, [])
+        obj = self.client.put(f'/api/objectives/{obj["id"]}/projects', json={
+            'project_ids': [], 'version': obj['version']}).json
+        self.assertTrue(obj['projects'][0]['deleted_at'])
+        self.assertEqual(obj['projects'][0]['id'], self.project)
+
 
 if __name__ == '__main__':
     unittest.main()
