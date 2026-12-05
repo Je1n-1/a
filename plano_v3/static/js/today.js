@@ -36,6 +36,8 @@ let subjects = [],
   routeGeneration = 0,
   objectivePathGeneration = 0,
   objectiveDetails = null,
+  stageTasksCache = {},
+  selectedTaskKeys = new Set(),
   routeContext = null,
   routeSubjectId = null,
   queueOpen = new Map(),
@@ -173,27 +175,62 @@ function populateObjectives(selectedId = '') {
   select.innerHTML = '<option value="">Sem objetivo vinculado</option>' + options;
   select.value = selectedId == null ? '' : String(selectedId);
 }
-function fillObjectiveTasks(selectedTaskKey = '') {
+function taskCheckboxHtml(task, checked = false, disabled = false) {
+  const status = task.needs_review ? 'Revisar depois'
+    : task.status === 'in_progress' ? 'Em andamento'
+    : task.status === 'completed' ? 'Concluído'
+    : 'Não iniciado';
+  const blocked = !disabled && task.status !== 'completed' && task.pending_requires?.length > 0;
+  const title = blocked ? 'Conclua os pré-requisitos para selecionar este afazer.' : '';
+  return `<label class="task-check-item ${checked?'selected':''} ${blocked?'blocked':''}" title="${esc(title)}"><input type="checkbox" data-objective-task="${esc(task.task_key)}" ${checked?'checked':''} ${disabled||blocked?'disabled':''}><span class="task-check-copy"><strong>${esc(task.title)}</strong><small>${esc(status)}${blocked?' · Pré-requisitos pendentes':''}</small></span></label>`;
+}
+async function fillObjectiveTasks(preselectedKeys = []) {
+  const objectiveId = $('#today-objective').value;
   const stageKey = $('#today-objective-stage').value;
   const stage = objectiveDetails?.stages?.find(item => item.stage_key === stageKey);
-  const wrap = $('#objective-task-context'), select = $('#today-objective-task');
-  select.innerHTML = '<option value="">Sem afazer específico</option>' +
-    (stage?.tasks || []).map(task => `<option value="${esc(task.task_key)}">${esc(task.title)}</option>`).join('');
-  wrap.hidden = !stage?.tasks?.length;
-  select.value = selectedTaskKey || '';
+  const wrap = $('#objective-task-context'), list = $('#objective-task-list'), help = $('#objective-task-help');
+  if (!stage || !$('#today-objective').value) {
+    wrap.hidden = true;
+    list.innerHTML = '';
+    selectedTaskKeys.clear();
+    return;
+  }
+  wrap.hidden = false;
+  help.textContent = 'Carregando afazeres da etapa…';
+  const cacheKey = `${$('#today-objective').value}:${stageKey}`;
+  try {
+    if (!stageTasksCache[cacheKey]) {
+      const result = await api(`/objectives/${Number(objectiveId)}/stages/${encodeURIComponent(stageKey)}/tasks`);
+      stageTasksCache[cacheKey] = result.tasks || [];
+    }
+    if ($('#today-objective').value !== objectiveId || $('#today-objective-stage').value !== stageKey) return;
+    const tasks = stageTasksCache[cacheKey];
+    if (preselectedKeys.length) selectedTaskKeys = new Set(preselectedKeys);
+    const active = tasks.filter(task => task.status !== 'completed' || task.needs_review);
+    const done = tasks.filter(task => task.status === 'completed' && !task.needs_review);
+    list.innerHTML = active.map(task => taskCheckboxHtml(task, selectedTaskKeys.has(task.task_key))).join('') +
+      (done.length ? `<details class="task-done-group"><summary>Concluídos <span>${done.length}</span></summary><div>${done.map(task => taskCheckboxHtml(task, selectedTaskKeys.has(task.task_key), true)).join('')}</div></details>` : '');
+    help.textContent = tasks.length ? 'Marque um ou mais afazeres que pretende trabalhar nesta sessão.' : 'Esta etapa ainda não tem afazeres cadastrados.';
+    if (!tasks.length) list.innerHTML = '<p class="field-help">Nenhum afazer disponível nesta etapa.</p>';
+  } catch (error) {
+    if ($('#today-objective').value !== objectiveId || $('#today-objective-stage').value !== stageKey) return;
+    help.textContent = 'Não foi possível carregar os afazeres. Selecione a etapa novamente para tentar de novo.';
+    list.innerHTML = '';
+  }
 }
-async function loadObjectivePath(objectiveId, stageKey = '', taskKey = '') {
+async function loadObjectivePath(objectiveId, stageKey = '', taskKeys = []) {
   const request = ++objectivePathGeneration;
   const stageWrap = $('#objective-stage-context'), taskWrap = $('#objective-task-context');
   const stageSelect = $('#today-objective-stage'), error = $('#objective-path-error');
   objectiveDetails = null;
+  selectedTaskKeys.clear();
   stageWrap.hidden = true;
   taskWrap.hidden = true;
   error.hidden = true;
   error.textContent = '';
   if (!objectiveId) {
     stageSelect.innerHTML = '<option value="">Sem etapa específica</option>';
-    $('#today-objective-task').innerHTML = '<option value="">Sem afazer específico</option>';
+    $('#objective-task-list').innerHTML = '';
     return;
   }
   stageSelect.disabled = true;
@@ -207,7 +244,7 @@ async function loadObjectivePath(objectiveId, stageKey = '', taskKey = '') {
     stageSelect.disabled = false;
     stageWrap.hidden = !details.stages?.length;
     stageSelect.value = stageKey || '';
-    fillObjectiveTasks(taskKey);
+    await fillObjectiveTasks(taskKeys);
   } catch (cause) {
     if (request !== objectivePathGeneration) return;
     stageSelect.disabled = false;
@@ -309,13 +346,23 @@ $('#today-subject').onchange = () => {
 };
 $('#today-objective').onchange = async () => {
   operationKey = crypto.randomUUID();
+  stageTasksCache = {};
+  selectedTaskKeys.clear();
   await loadObjectivePath($('#today-objective').value);
 };
-$('#today-objective-stage').onchange = () => {
+$('#today-objective-stage').onchange = async () => {
   operationKey = crypto.randomUUID();
-  fillObjectiveTasks();
+  selectedTaskKeys.clear();
+  await fillObjectiveTasks();
 };
-$('#today-objective-task').onchange = () => { operationKey = crypto.randomUUID(); };
+$('#objective-task-list').onchange = e => {
+  const input = e.target.closest('[data-objective-task]');
+  if (!input) return;
+  if (input.checked) selectedTaskKeys.add(input.dataset.objectiveTask);
+  else selectedTaskKeys.delete(input.dataset.objectiveTask);
+  input.closest('.task-check-item')?.classList.toggle('selected', input.checked);
+  operationKey = crypto.randomUUID();
+};
 $('#subject-queue').addEventListener('toggle', e=>{
   const group=e.target.closest('details.queue-group');
   if(group)queueOpen.set(group.dataset.queueGroup,group.open);
@@ -343,7 +390,8 @@ $('#start-form').onsubmit = async e => {
       title: $('#free-title').value,
       objective_id: $('#today-objective').value ? Number($('#today-objective').value) : null,
       objective_stage_key: $('#today-objective-stage').value || null,
-      objective_task_key: $('#today-objective-task').value || null,
+      objective_task_keys: selectedTaskKeys.size ? [...selectedTaskKeys] : null,
+      objective_task_key: selectedTaskKeys.size ? [...selectedTaskKeys][0] : null,
       operation_key: operationKey
     }));
     operationKey = crypto.randomUUID();
@@ -494,7 +542,8 @@ async function init() {
     objectivesList = data.objectives || [];
     const selectedObjective = timer?.objective_id || $('#today-objective').value || '';
     populateObjectives(selectedObjective);
-    await loadObjectivePath(selectedObjective, timer?.objective_stage_key || '', timer?.objective_task_key || '');
+    const selectedTaskKeys = timer?.objective_task_keys || (timer?.objective_task_key ? [timer.objective_task_key] : []);
+    await loadObjectivePath(selectedObjective, timer?.objective_stage_key || '', selectedTaskKeys);
     reviewSubjects = new Set(data.review_subject_ids || []);
     loaded = true;
     received = performance.now();
