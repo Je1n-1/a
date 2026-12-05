@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+from datetime import date
 from .domain import DomainError, clean, get, now
 from . import topics
 
@@ -324,8 +325,26 @@ def create(conn, values):
     document = validate(conn, values.get('document'))
     parent_id = values.get('parent_id')
     _validate_parent(conn, parent_id)
+    plan_kind = values.get('plan_kind', 'objective')
+    if plan_kind not in ('objective', 'project'):
+        raise DomainError("plan_kind deve ser 'objective' ou 'project'.")
+    deadline = values.get('deadline')
+    if deadline is not None:
+        if not isinstance(deadline, str):
+            raise DomainError('Prazo deve ser uma data válida no formato AAAA-MM-DD.')
+        try:
+            parsed_deadline = date.fromisoformat(deadline)
+        except ValueError as exc:
+            raise DomainError('Prazo deve ser uma data válida no formato AAAA-MM-DD.') from exc
+        if parsed_deadline.isoformat() != deadline:
+            raise DomainError('Prazo deve ser uma data válida no formato AAAA-MM-DD.')
     token = clean(values.get('operation_key'), 'Identificação da operação', 120, True)
     signature = _signature(document)
+    if plan_kind != 'objective' or deadline is not None or parent_id is not None:
+        signature = _signature({
+            'document': document, 'plan_kind': plan_kind,
+            'deadline': deadline, 'parent_id': parent_id,
+        })
     old = conn.execute('SELECT * FROM objectives WHERE operation_key=?', (token,)).fetchone()
     if old:
         if old['request_signature'] != signature:
@@ -333,8 +352,11 @@ def create(conn, values):
         return detail(conn, old['id'])
     stamp = now()
     obj = document['objective']
-    ident = conn.execute('INSERT INTO objectives(title,description,parent_id,created_at,updated_at,operation_key,request_signature) VALUES (?,?,?,?,?,?,?)',
-                         (obj['title'], obj['description'], parent_id, stamp, stamp, token, signature)).lastrowid
+    ident = conn.execute('''INSERT INTO objectives(
+        title,description,parent_id,plan_kind,deadline,created_at,updated_at,operation_key,request_signature
+    ) VALUES (?,?,?,?,?,?,?,?,?)''',
+        (obj['title'], obj['description'], parent_id, plan_kind, deadline,
+         stamp, stamp, token, signature)).lastrowid
     _write_path(conn, ident, document)
     return detail(conn, ident)
 
@@ -359,6 +381,18 @@ def edit(conn, ident, values):
     _check_version(old, values)
     title = clean(values.get('title', old['title']), 'Objetivo', 200, True)
     description = clean(values.get('description', old['description']), 'Descrição', 5000)
+    deadline = old.get('deadline')
+    if 'deadline' in values:
+        deadline = values['deadline']
+        if deadline is not None:
+            if not isinstance(deadline, str):
+                raise DomainError('Prazo deve ser uma data válida no formato AAAA-MM-DD.')
+            try:
+                parsed_deadline = date.fromisoformat(deadline)
+            except ValueError as exc:
+                raise DomainError('Prazo deve ser uma data válida no formato AAAA-MM-DD.') from exc
+            if parsed_deadline.isoformat() != deadline:
+                raise DomainError('Prazo deve ser uma data válida no formato AAAA-MM-DD.')
     archived = old['archived_at']
     if 'archived' in values:
         if type(values['archived']) is not bool:
@@ -373,8 +407,8 @@ def edit(conn, ident, values):
         ).fetchone():
             raise DomainError('Este objetivo tem subobjetivos. Remova-os antes de transformá-lo em subobjetivo.')
         parent_id = new_parent
-    conn.execute('UPDATE objectives SET title=?,description=?,parent_id=?,archived_at=?,updated_at=?,version=version+1 WHERE id=?',
-                 (title, description, parent_id, archived, now(), ident))
+    conn.execute('UPDATE objectives SET title=?,description=?,parent_id=?,deadline=?,archived_at=?,updated_at=?,version=version+1 WHERE id=?',
+                 (title, description, parent_id, deadline, archived, now(), ident))
     return detail(conn, ident)
 
 
@@ -403,6 +437,14 @@ def edit_task(conn, ident, task_id, values):
 
 def detail(conn, ident, sources=None):
     obj = get(conn, 'objectives', ident)
+    if obj.get('deadline'):
+        try:
+            parsed_deadline = date.fromisoformat(obj['deadline'])
+            obj['days_remaining'] = (parsed_deadline - date.today()).days
+        except ValueError:
+            obj['days_remaining'] = None
+    else:
+        obj['days_remaining'] = None
     if obj.get('parent_id'):
         parent_row = conn.execute(
             'SELECT id,title FROM objectives WHERE id=?', (obj['parent_id'],)
@@ -479,17 +521,24 @@ def detail(conn, ident, sources=None):
     return obj
 
 
-def listing(conn, archived=False):
+def listing(conn, archived=False, plan_kind=None):
+    if plan_kind not in (None, 'objective', 'project'):
+        raise DomainError("kind deve ser 'objective' ou 'project'.")
     sources = source_map(conn)
     result = []
-    filter_sql = 'archived_at IS ' + ('NOT NULL' if archived else 'NULL')
-    for row in conn.execute(f'SELECT id FROM objectives WHERE {filter_sql} AND parent_id IS NULL ORDER BY id DESC'):
+    archived_sql = 'archived_at IS ' + ('NOT NULL' if archived else 'NULL')
+    kind_sql = ' AND plan_kind=?' if plan_kind is not None else ''
+    params = (plan_kind,) if plan_kind is not None else ()
+    for row in conn.execute(
+        f'SELECT id FROM objectives WHERE {archived_sql} AND parent_id IS NULL{kind_sql} ORDER BY id DESC',
+        params,
+    ):
         obj = detail(conn, row['id'], sources)
         obj.pop('stages')
         obj.pop('recent')
         children = []
         for child_row in conn.execute(
-            f'SELECT id FROM objectives WHERE parent_id=? AND {filter_sql} ORDER BY id',
+            f'SELECT id FROM objectives WHERE parent_id=? AND {archived_sql} ORDER BY id',
             (row['id'],)
         ):
             child = detail(conn, child_row['id'], sources)

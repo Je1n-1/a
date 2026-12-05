@@ -8,7 +8,9 @@ api = Blueprint('objectives', __name__, url_prefix='/api/objectives')
 @api.get('')
 @endpoint()
 def listing(conn):
-    return objectives.listing(conn, request.args.get('archived') == '1')
+    return objectives.listing(
+        conn, request.args.get('archived') == '1', request.args.get('kind')
+    )
 
 
 @api.get('/context')

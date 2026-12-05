@@ -2,6 +2,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from datetime import date, timedelta
 
 from app import create_app
 from migrations.migrate_projects_to_objectives import migrate
@@ -20,6 +21,22 @@ class MigrateProjectsToObjectives(unittest.TestCase):
         response = self.client.post('/api' + route, json=data)
         self.assertEqual(response.status_code, status, response.json)
         return response.json
+
+    def patch(self, route, data, status=200):
+        response = self.client.patch('/api' + route, json=data)
+        self.assertEqual(response.status_code, status, response.json)
+        return response.json
+
+    def objective_document(self, title):
+        return {
+            'schema_version': 1,
+            'objective': {'title': title, 'description': '', 'stages': [{
+                'key': 'start', 'title': 'Início', 'tasks': [{
+                    'key': 'first', 'title': 'Primeiro afazer', 'planned_minutes': 60,
+                    'source': None, 'requires': [],
+                }],
+            }]},
+        }
 
     def test_projects_steps_and_history_are_preserved_and_migration_is_repeatable(self):
         active = self.post('/projects', {'name': 'Painel de comando', 'objective': 'Montar e testar'})
@@ -105,6 +122,49 @@ class MigrateProjectsToObjectives(unittest.TestCase):
             self.assertEqual(conn.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
             self.assertEqual(conn.execute('PRAGMA foreign_key_check').fetchall(), [])
             self.assertEqual(migrate(conn), (0, 0, 2))
+
+    def test_plan_kind_deadline_validation_and_listing_filters(self):
+        base = self.post('/objectives', {
+            'document': self.objective_document('Objetivo principal'),
+            'operation_key': 'kind-default',
+        })
+        deadline = (date.today() + timedelta(days=12)).isoformat()
+        project = self.post('/objectives', {
+            'document': self.objective_document('Projeto de instalação'),
+            'operation_key': 'kind-project', 'plan_kind': 'project', 'deadline': deadline,
+        })
+        self.assertEqual((base['plan_kind'], base['deadline'], base['days_remaining']),
+                         ('objective', None, None))
+        self.assertEqual((project['plan_kind'], project['deadline'], project['days_remaining']),
+                         ('project', deadline, 12))
+        self.assertEqual([o['id'] for o in self.client.get('/api/objectives?kind=objective').json], [base['id']])
+        self.assertEqual([o['id'] for o in self.client.get('/api/objectives?kind=project').json], [project['id']])
+        self.assertEqual(len(self.client.get('/api/objectives').json), 2)
+
+        for invalid_kind in ('goal', '', 1):
+            self.post('/objectives', {
+                'document': self.objective_document('Inválido'),
+                'operation_key': f'invalid-kind-{invalid_kind}', 'plan_kind': invalid_kind,
+            }, 400)
+        for invalid_deadline in ('2026-2-01', '2026-02-30', '', 20261205, []):
+            self.post('/objectives', {
+                'document': self.objective_document('Prazo inválido'),
+                'operation_key': f'invalid-deadline-{str(invalid_deadline)}',
+                'plan_kind': 'project', 'deadline': invalid_deadline,
+            }, 400)
+        self.assertEqual(self.client.get('/api/objectives?kind=invalid').status_code, 400)
+
+        updated = self.patch(f'/objectives/{project["id"]}', {
+            'version': project['version'], 'deadline': None,
+        })
+        self.assertIsNone(updated['deadline'])
+        self.assertIsNone(updated['days_remaining'])
+        rejected = self.client.patch(f'/api/objectives/{project["id"]}', json={
+            'version': updated['version'], 'deadline': '2026-02-30',
+        })
+        self.assertEqual(rejected.status_code, 400)
+        unchanged = self.client.get(f'/api/objectives/{project["id"]}').json
+        self.assertIsNone(unchanged['deadline'])
 
 
 if __name__ == '__main__':
