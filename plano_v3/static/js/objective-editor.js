@@ -8,7 +8,7 @@ const normalize=text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLow
 
 export class ObjectiveEditor {
   constructor(callbacks) {
-    this.callbacks=callbacks;this.draft=null;this.editing=null;this.sources=[];this.operationKey=null;this.loading=false;
+    this.callbacks=callbacks;this.draft=null;this.editing=null;this.sources=[];this.operationKey=null;this.loading=false;this._parentId=null;
     for(const id of ['objective-intention','objective-experience','objective-constraints','objective-json']) $('#'+id).addEventListener('input',()=>this.persist());
     $('#objective-file').addEventListener('change',e=>this.file(e.target.files[0]));
     const drop=$('#objective-drop');
@@ -24,7 +24,7 @@ export class ObjectiveEditor {
   stage(number){document.querySelectorAll('[data-flow]').forEach(el=>el.classList.toggle('active',Number(el.dataset.flow)<=number));}
   persist(){
     if(!this.operationKey)return;
-    const value={draft:this.draft,editing:this.editing,operationKey:this.operationKey,intention:$('#objective-intention').value,experience:$('#objective-experience').value,constraints:$('#objective-constraints').value,json:$('#objective-json').value,prompt:$('#objective-prompt').value};
+    const value={draft:this.draft,editing:this.editing,operationKey:this.operationKey,parentId:this._parentId,intention:$('#objective-intention').value,experience:$('#objective-experience').value,constraints:$('#objective-constraints').value,json:$('#objective-json').value,prompt:$('#objective-prompt').value};
     try{localStorage.setItem(STORAGE,JSON.stringify(value));}catch{$('#objective-save-note').textContent='O navegador não conseguiu guardar o rascunho. Mantenha esta aba aberta até salvar.';}
     this.resumeBanner();
   }
@@ -38,9 +38,9 @@ export class ObjectiveEditor {
     this.stage(this.draft?4:$('#objective-prompt').value?2:1);
     if(this.draft)this.render();
   }
-  async start() {
+  async start(options = {}) {
     if(this.hasDraft()){await this.resume();toast('Seu rascunho foi recuperado.');return;}
-    await this.context();this.draft=null;this.editing=null;this.operationKey=crypto.randomUUID();
+    await this.context();this.draft=null;this.editing=null;this._parentId=options.parent_id??null;this.operationKey=crypto.randomUUID();
     for(const id of ['objective-intention','objective-experience','objective-constraints','objective-json','objective-prompt','objective-file'])$('#'+id).value='';
     $('#objective-file-name').textContent='Até 1 MB · ainda não grava o objetivo';
     this.layout();this.callbacks.show();$('#objective-intention').focus();
@@ -49,7 +49,7 @@ export class ObjectiveEditor {
     let saved;
     try{saved=JSON.parse(localStorage.getItem(STORAGE));}catch{throw new Error('O rascunho não pôde ser lido. Descarte-o para iniciar outra proposta.');}
     if(!saved||!saved.operationKey)throw new Error('Não há rascunho disponível.');
-    await this.context();this.draft=saved.draft;this.editing=saved.editing;this.operationKey=saved.operationKey;
+    await this.context();this.draft=saved.draft;this.editing=saved.editing;this._parentId=saved.parentId??null;this.operationKey=saved.operationKey;
     for(const [id,key] of [['intention','intention'],['experience','experience'],['constraints','constraints'],['json','json'],['prompt','prompt']])$('#objective-'+id).value=saved[key]||'';
     this.layout();
     if(navigate)this.callbacks.show();
@@ -67,7 +67,7 @@ export class ObjectiveEditor {
     // Read the path and version from the same detail response before preparing edits.
     const fresh=await api('/objectives/'+current.id);
     if(fresh.archived_at)throw new Error('Restaure o objetivo antes de revisar.');
-    this.editing={id:fresh.id,version:fresh.version};this.operationKey=crypto.randomUUID();
+    this.editing={id:fresh.id,version:fresh.version};this._parentId=null;this.operationKey=crypto.randomUUID();
     this.draft={schema_version:1,objective:{title:fresh.title,description:fresh.description,stages:fresh.stages.map(s=>({key:s.stage_key,title:s.title,description:s.description,tasks:s.tasks.map(t=>({key:t.task_key,title:t.title,description:t.description,planned_minutes:t.planned_minutes,requires:t.requires,source:t.source?{kind:t.source.kind,id:t.source.id}:null}))}))}};
     $('#objective-intention').value=fresh.title+'\n'+fresh.description;
     for(const id of ['objective-experience','objective-constraints','objective-json','objective-prompt','objective-file'])$('#'+id).value='';
@@ -193,8 +193,8 @@ export class ObjectiveEditor {
       $('#objective-confirm').disabled=true;
       try{
         const canonical=await send('/objectives/preview',{document:this.draft});
-        const saved=this.editing?await send(`/objectives/${this.editing.id}/path`,{version:this.editing.version,document:canonical},'PUT'):await send('/objectives',{operation_key:this.operationKey,document:canonical});
-        localStorage.removeItem(STORAGE);this.draft=null;this.operationKey=null;this.editing=null;
+        const saved=this.editing?await send(`/objectives/${this.editing.id}/path`,{version:this.editing.version,document:canonical},'PUT'):await send('/objectives',{operation_key:this.operationKey,document:canonical,...(this._parentId?{parent_id:this._parentId}:{})});
+        localStorage.removeItem(STORAGE);this.draft=null;this.operationKey=null;this.editing=null;this._parentId=null;
         await this.callbacks.saved(saved);
       }catch(e){$('#objective-draft-error').textContent=e.message;$('#objective-draft-error').scrollIntoView({block:'nearest'});}
       finally{$('#objective-confirm').disabled=false;}

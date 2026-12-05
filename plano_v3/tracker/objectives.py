@@ -198,6 +198,24 @@ def _check_version(old, values):
         raise DomainError('Este objetivo mudou em outra aba. Atualize antes de salvar.', 409)
 
 
+def _validate_parent(conn, parent_id, ident=None):
+    if parent_id is None:
+        return
+    if type(parent_id) is not int:
+        raise DomainError('Objetivo pai inválido.')
+    if ident is not None and parent_id == ident:
+        raise DomainError('Um objetivo não pode ser pai de si mesmo.')
+    parent = conn.execute(
+        'SELECT id,parent_id,archived_at FROM objectives WHERE id=?', (parent_id,)
+    ).fetchone()
+    if not parent:
+        raise DomainError('Objetivo pai não encontrado.', 404)
+    if parent['parent_id'] is not None:
+        raise DomainError('Subobjetivos não podem ter filhos. Use apenas dois níveis.')
+    if parent['archived_at']:
+        raise DomainError('Restaure o objetivo pai antes de vincular subobjetivos.')
+
+
 def _write_path(conn, ident, document, previous=None):
     previous = previous or {}
     ids, dependencies = {}, []
@@ -224,6 +242,8 @@ def _write_path(conn, ident, document, previous=None):
 
 def create(conn, values):
     document = validate(conn, values.get('document'))
+    parent_id = values.get('parent_id')
+    _validate_parent(conn, parent_id)
     token = clean(values.get('operation_key'), 'Identificação da operação', 120, True)
     signature = _signature(document)
     old = conn.execute('SELECT * FROM objectives WHERE operation_key=?', (token,)).fetchone()
@@ -233,8 +253,8 @@ def create(conn, values):
         return detail(conn, old['id'])
     stamp = now()
     obj = document['objective']
-    ident = conn.execute('INSERT INTO objectives(title,description,created_at,updated_at,operation_key,request_signature) VALUES (?,?,?,?,?,?)',
-                         (obj['title'], obj['description'], stamp, stamp, token, signature)).lastrowid
+    ident = conn.execute('INSERT INTO objectives(title,description,parent_id,created_at,updated_at,operation_key,request_signature) VALUES (?,?,?,?,?,?,?)',
+                         (obj['title'], obj['description'], parent_id, stamp, stamp, token, signature)).lastrowid
     _write_path(conn, ident, document)
     return detail(conn, ident)
 
@@ -264,8 +284,17 @@ def edit(conn, ident, values):
         if type(values['archived']) is not bool:
             raise DomainError('Informe arquivar ou restaurar.')
         archived = (archived or now()) if values['archived'] else None
-    conn.execute('UPDATE objectives SET title=?,description=?,archived_at=?,updated_at=?,version=version+1 WHERE id=?',
-                 (title, description, archived, now(), ident))
+    parent_id = old['parent_id']
+    if 'parent_id' in values:
+        new_parent = values['parent_id']
+        _validate_parent(conn, new_parent, ident)
+        if new_parent is not None and conn.execute(
+            'SELECT 1 FROM objectives WHERE parent_id=? LIMIT 1', (ident,)
+        ).fetchone():
+            raise DomainError('Este objetivo tem subobjetivos. Remova-os antes de transformá-lo em subobjetivo.')
+        parent_id = new_parent
+    conn.execute('UPDATE objectives SET title=?,description=?,parent_id=?,archived_at=?,updated_at=?,version=version+1 WHERE id=?',
+                 (title, description, parent_id, archived, now(), ident))
     return detail(conn, ident)
 
 
@@ -294,6 +323,13 @@ def edit_task(conn, ident, task_id, values):
 
 def detail(conn, ident, sources=None):
     obj = get(conn, 'objectives', ident)
+    if obj.get('parent_id'):
+        parent_row = conn.execute(
+            'SELECT id,title FROM objectives WHERE id=?', (obj['parent_id'],)
+        ).fetchone()
+        obj['parent_title'] = parent_row['title'] if parent_row else None
+    else:
+        obj['parent_title'] = None
     sources = sources if sources is not None else source_map(conn)
     stages = [dict(r) for r in conn.execute('SELECT * FROM objective_stages WHERE objective_id=? ORDER BY position,id', (ident,))]
     tasks = [dict(r) for r in conn.execute('SELECT * FROM objective_tasks WHERE objective_id=? ORDER BY stage_id,position,id', (ident,))]
@@ -351,10 +387,21 @@ def detail(conn, ident, sources=None):
 def listing(conn, archived=False):
     sources = source_map(conn)
     result = []
-    for row in conn.execute('SELECT id FROM objectives WHERE archived_at IS ' + ('NOT NULL' if archived else 'NULL') + ' ORDER BY id DESC'):
+    filter_sql = 'archived_at IS ' + ('NOT NULL' if archived else 'NULL')
+    for row in conn.execute(f'SELECT id FROM objectives WHERE {filter_sql} AND parent_id IS NULL ORDER BY id DESC'):
         obj = detail(conn, row['id'], sources)
         obj.pop('stages')
         obj.pop('recent')
+        children = []
+        for child_row in conn.execute(
+            f'SELECT id FROM objectives WHERE parent_id=? AND {filter_sql} ORDER BY id',
+            (row['id'],)
+        ):
+            child = detail(conn, child_row['id'], sources)
+            child.pop('stages')
+            child.pop('recent')
+            children.append(child)
+        obj['children'] = children
         result.append(obj)
     return result
 

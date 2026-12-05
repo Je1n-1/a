@@ -31,9 +31,47 @@ function navigate(view, id = current?.id, replace = false) {
   history[replace ? 'replaceState' : 'pushState'](null, '', '/objectives'+(params.size?'?'+params:''));
   show(view);
 }
-function renderCards() {
-  $('#objective-count').textContent = objectives.length;
-  $('#objective-cards').innerHTML = objectives.map(o => `<button class="objective-card" data-select="${o.id}" aria-pressed="${current?.id===o.id}"><span class="objective-card-icon" aria-hidden="true">${icon(o.progress===100?'check':'target')}</span><span class="objective-card-body"><strong>${esc(o.title)}</strong><span class="objective-card-description">${esc(o.description)}</span><span class="objective-card-meta">${o.completed}/${o.task_count} afazeres concluídos · ${hours(o.planned_minutes*60)} previstas</span>${progress(o.progress)}</span><span class="objective-card-percent">${o.progress}%</span></button>`).join('') || '<p class="muted">'+($('#objectives-archived').checked?'Nenhum objetivo arquivado.':'Seus caminhos aparecerão aqui.')+'</p>';
+function renderTree() {
+  const total = objectives.reduce((count, objective) => count + 1 + (objective.children?.length || 0), 0);
+  $('#objective-count').textContent = total;
+  if (!objectives.length) {
+    $('#objective-tree').innerHTML = '<p class="muted">'+($('#objectives-archived').checked?'Nenhum objetivo arquivado.':'Seus caminhos aparecerão aqui.')+'</p>';
+    return;
+  }
+  $('#objective-tree').innerHTML = objectives.map(o => {
+    const isSelected = current?.id === o.id;
+    const hasChildren = o.children?.length > 0;
+    const childOpen = hasChildren && o.children.some(child => child.id === current?.id);
+    const childrenHtml = hasChildren ? o.children.map(child => {
+      const selected = current?.id === child.id;
+      return `<button class="objective-card objective-card-child" data-select="${child.id}" aria-pressed="${selected}">
+        <span class="objective-card-body"><strong>${esc(child.title)}</strong>
+          <span class="objective-card-meta">${child.completed}/${child.task_count} afazeres · ${child.progress}%</span>${progress(child.progress)}</span>
+        <span class="objective-card-percent">${child.progress}%</span>
+      </button>`;
+    }).join('') : '';
+    const addButton = !o.archived_at
+      ? `<button class="button secondary small objective-add-child" data-add-child="${o.id}">＋ Subobjetivo</button>` : '';
+    return `<details class="objective-tree-group" ${isSelected || childOpen ? 'open' : ''}>
+      <summary class="objective-card objective-card-main ${isSelected?'is-selected':''}" data-select-main="${o.id}">
+        <span class="objective-card-icon" aria-hidden="true">${icon(o.progress===100?'check':'target')}</span>
+        <span class="objective-card-body"><strong>${esc(o.title)}</strong>
+          <span class="objective-card-meta">${o.completed}/${o.task_count} afazeres · ${hours(o.planned_minutes*60)} previstas</span>${progress(o.progress)}</span>
+        <span class="objective-card-percent">${o.progress}%</span>
+      </summary>
+      <div class="objective-children">${childrenHtml}${addButton}</div>
+    </details>`;
+  }).join('');
+  $('#objective-tree').querySelectorAll('summary[data-select-main]').forEach(el => {
+    el.addEventListener('click', async event => {
+      event.preventDefault();
+      if (busy) return;
+      busy = true;
+      try { await select(Number(el.dataset.selectMain)); }
+      catch (error) { fail(error); }
+      finally { busy = false; }
+    });
+  });
 }
 function nextTask(o) {
   const task = o.next_task;
@@ -47,7 +85,7 @@ function timeExplanation() {
 function renderSelected() {
   const panel = $('#objective-selected'), o = current;
   if (!o) {
-    panel.innerHTML = `<div class="objective-empty"><span class="empty-symbol" aria-hidden="true">◎</span><p class="eyebrow">SEU PRÓXIMO PASSO</p><h2>O que você quer ser capaz de fazer?</h2><p>Transforme essa intenção em etapas e afazeres. Aproveite seus estudos atuais ou crie um caminho independente.</p><button class="button primary" data-action="new">＋ Criar meu primeiro objetivo</button><span class="small-note muted">Você conversa com a IA que preferir e importa a proposta aqui.</span></div>`;
+    panel.innerHTML = `<div class="objective-empty"><span class="empty-symbol" aria-hidden="true">◎</span><p class="eyebrow">SEU PRÓXIMO PASSO</p><h2>O que você quer ser capaz de fazer?</h2><p>Transforme essa intenção em etapas e afazeres. Aproveite seus estudos atuais ou crie um caminho independente.</p><button class="button primary" data-action="new-main">＋ Criar meu primeiro objetivo</button><span class="small-note muted">Você conversa com a IA que preferir e importa a proposta aqui.</span></div>`;
     return;
   }
   const activity = tasks().filter(t => t.status !== 'not_started' || t.needs_review).slice(0,3);
@@ -119,14 +157,15 @@ async function select(id, view='overview', push=true) {
   current = value;
   $('#objectives-archived').checked = !!value.archived_at;
   await loadList();
-  renderCards();renderSelected();renderDetail(true);
+  renderTree();renderSelected();renderDetail(true);
   if (push) navigate(view); else show(view);
 }
 async function home(push=true) {
   await loadList();
-  const id = objectives.find(o=>o.id===current?.id)?.id || objectives[0]?.id;
+  const all = objectives.flatMap(objective=>[objective,...(objective.children||[])]);
+  const id = all.find(objective=>objective.id===current?.id)?.id || objectives[0]?.id;
   if (id) await select(id,'overview',push);
-  else {current=null;renderCards();renderSelected();if(push)navigate('overview',null);else show('overview');}
+  else {current=null;renderTree();renderSelected();if(push)navigate('overview',null);else show('overview');}
   editor.resumeBanner();
 }
 function jump(id) {
@@ -139,7 +178,7 @@ function jump(id) {
   row.focus({preventScroll:true});row.classList.add('objective-highlight');
 }
 async function refresh(value) {
-  current=value;await loadList();renderCards();renderSelected();renderDetail();
+  current=value;await loadList();renderTree();renderSelected();renderDetail();
 }
 async function mutateTask(t, values) {
   const id=current.id, version=current.version;
@@ -192,17 +231,18 @@ function options() {
 }
 const editor = new ObjectiveEditor({
   show:()=>navigate('create'), fail,
-  saved:async value=>{current=value;$('#objectives-archived').checked=false;await loadList();renderCards();renderSelected();stageFilter='';stateFilter='';renderDetail(true);navigate('detail');toast('Objetivo salvo.');},
+  saved:async value=>{current=value;$('#objectives-archived').checked=false;await loadList();renderTree();renderSelected();stageFilter='';stateFilter='';renderDetail(true);navigate('detail');toast('Objetivo salvo.');},
 });
 root.addEventListener('click',async event=>{
-  const button=event.target.closest('[data-action],[data-select]');
+  const button=event.target.closest('[data-action],[data-select],[data-add-child]');
   if(!button||busy)return;
   event.preventDefault();busy=true;
   $('#objectives-error').textContent='';
   try {
     if(button.dataset.select){await select(Number(button.dataset.select));return;}
+    if(button.dataset.addChild){await editor.start({parent_id:Number(button.dataset.addChild)});return;}
     const action=button.dataset.action;
-    if(action==='new')await editor.start();
+    if(action==='new'||action==='new-main')await editor.start();
     else if(action==='home')await home();
     else if(action==='detail'){await select(current.id,'detail');}
     else if(action==='jump')jump(Number(button.dataset.taskId));

@@ -18,7 +18,7 @@ const database=path.join(out,'test.db'),pause=ms=>new Promise(r=>setTimeout(r,ms
   await page.goto(base+'/objectives');
   await page.getByRole('heading',{name:'O que você quer ser capaz de fazer?'}).waitFor();
   assert.equal(await page.locator('nav a').count(),5);
-  await page.locator('.page-heading [data-action="new"]').click();
+  await page.locator('.page-heading [data-action="new-main"]').click();
   await page.locator('#objective-intention').fill('Quero desenvolver uma automação funcional.');
   await page.locator('.objective-extra').first().locator('summary').click();
   await page.locator('#objective-experience').fill('Conheço a lei de Ohm.');
@@ -157,6 +157,35 @@ const database=path.join(out,'test.db'),pause=ms=>new Promise(r=>setTimeout(r,ms
     await page.goto(base+url);await page.locator('nav').waitFor();
     assert(await page.locator('nav a[href="/objectives"]').isVisible());
   }
+  const treeParent=await post('/objectives',{document:doc,operation_key:'tree-parent'});
+  const childDoc={schema_version:1,objective:{title:'Praticar a montagem do circuito',description:'Aplicar os fundamentos em uma etapa prática.',stages:[{key:'pratica',title:'Montagem prática',description:'Montar e observar o circuito.',tasks:[{key:'montar',title:'Montar o circuito de teste',description:'Conferir a ligação dos componentes.',planned_minutes:90,source:null,requires:[]}]}]}};
+  await page.goto(base+'/objectives');
+  const parentGroup=page.locator('.objective-tree-group').filter({hasText:'Desenvolver uma automação funcional'}).first();
+  await parentGroup.locator('[data-add-child]').click();
+  await page.locator('#objective-intention').fill('Praticar a montagem do circuito como parte da automação.');
+  await page.locator('[data-action="prompt"]').click();
+  await page.locator('#objective-json').evaluate(el=>{el.closest('details').open=true;});
+  await page.locator('#objective-json').fill(JSON.stringify(childDoc));
+  await page.locator('[data-action="preview"]').click();
+  await page.locator('#objective-review-panel').waitFor({state:'visible'});
+  await page.locator('#objective-confirm').click();
+  await page.locator('#objective-detail').waitFor({state:'visible'});
+  const childId=Number(new URL(page.url()).searchParams.get('objective'));
+  assert.equal((await (await ctx.request.get(base+`/api/objectives/${childId}`)).json()).parent_id,treeParent.id);
+  await page.locator('[data-action="home"]:visible').click();
+  const selectedParent=page.locator('.objective-tree-group').filter({hasText:'Desenvolver uma automação funcional'}).first();
+  assert.equal(await selectedParent.locator('[data-add-child]').getAttribute('data-add-child'),String(treeParent.id));
+  await selectedParent.locator(`.objective-card-child[data-select="${childId}"]`).waitFor();
+  assert(await selectedParent.evaluate(el=>el.open));
+  assert.equal(await selectedParent.locator(`.objective-card-child[data-select="${childId}"]`).getAttribute('aria-pressed'),'true');
+  for(const width of [1440,768,375,320]){
+    await page.setViewportSize({width,height:1000});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Objective tree overflows at '+width);
+  }
+  await page.setViewportSize({width:1440,height:1000});
+  await page.screenshot({path:path.join(out,'tree.png'),fullPage:true});
+  await selectedParent.locator('summary[data-select-main]').click();
+  await page.locator('.objective-tree-group[open]').filter({hasText:'Desenvolver uma automação funcional'}).waitFor();
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,out,errors}));
 
  }finally{if(browser)await browser.close();if(server.exitCode===null)spawnSync('taskkill',['/PID',String(server.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});fs.closeSync(log);}

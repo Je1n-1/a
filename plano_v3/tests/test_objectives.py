@@ -210,6 +210,40 @@ class ObjectiveFlows(unittest.TestCase):
         self.assertTrue(obj['projects'][0]['deleted_at'])
         self.assertEqual(obj['projects'][0]['id'], self.project)
 
+    def test_objective_hierarchy_creation_listing_and_two_level_validation(self):
+        parent = self.create(key='hierarchy-parent')
+        child = self.post('/objectives', {
+            'document': self.document(), 'operation_key': 'hierarchy-child', 'parent_id': parent['id']})
+        self.assertEqual((child['parent_id'], child['parent_title']), (parent['id'], parent['title']))
+        moved = self.create(key='hierarchy-patch-child')
+        moved = self.patch(f'/objectives/{moved["id"]}', {
+            'version': moved['version'], 'parent_id': parent['id']})
+        self.assertEqual((moved['parent_id'], moved['parent_title']), (parent['id'], parent['title']))
+        listing = self.client.get('/api/objectives').json
+        self.assertEqual([row['id'] for row in listing], [parent['id']])
+        self.assertEqual([row['id'] for row in listing[0]['children']], [child['id'], moved['id']])
+        self.assertEqual(listing[0]['children'][0]['parent_title'], parent['title'])
+
+        self.post('/objectives', {
+            'document': self.document(), 'operation_key': 'hierarchy-grandchild', 'parent_id': child['id']}, 400)
+        self.patch(f'/objectives/{parent["id"]}', {
+            'version': parent['version'], 'parent_id': child['id']}, 400)
+        self.patch(f'/objectives/{parent["id"]}', {
+            'version': parent['version'], 'parent_id': parent['id']}, 400)
+
+    def test_hierarchy_parent_edit_archive_validation_and_migration_defaults(self):
+        parent = self.create(key='hierarchy-edit-parent')
+        child = self.post('/objectives', {
+            'document': self.document(), 'operation_key': 'hierarchy-edit-child', 'parent_id': parent['id']})
+        self.patch(f'/objectives/{parent["id"]}', {'version': parent['version'], 'archived': True})
+        self.post('/objectives', {
+            'document': self.document(), 'operation_key': 'hierarchy-archived-parent', 'parent_id': parent['id']}, 400)
+        self.patch(f'/objectives/{child["id"]}', {'version': child['version'], 'parent_id': parent['id']}, 400)
+
+        with db.read_transaction(self.path) as conn:
+            self.assertIsNone(conn.execute('SELECT parent_id FROM objectives WHERE id=?', (parent['id'],)).fetchone()[0])
+            self.assertEqual(conn.execute('SELECT parent_id FROM objectives WHERE id=?', (child['id'],)).fetchone()[0], parent['id'])
+
 
 if __name__ == '__main__':
     unittest.main()
