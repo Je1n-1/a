@@ -128,7 +128,7 @@ class ProjectFlows(unittest.TestCase):
         with db.transaction(old) as conn:
             conn.execute("INSERT INTO courses(name,created_at) VALUES ('Original','2026-10-15')")
         result=upgrade(old,self.root/'backups')
-        self.assertEqual(result['applied'],['0007_projects', '0008_catalog_concurrency', '0009_objectives', '0010_study_routes', '0011_project_trash', '0012_objective_project_link', '0013_objective_hierarchy', '0014_objective_content_links', '0015_plan_kind'])
+        self.assertEqual(result['applied'],['0007_projects', '0008_catalog_concurrency', '0009_objectives', '0010_study_routes', '0011_project_trash', '0012_objective_project_link', '0013_objective_hierarchy', '0014_objective_content_links', '0015_plan_kind', '0016_session_objective', '0017_objective_task_context', '0018_timer_task_links'])
         self.assertTrue(result['existing_rows_preserved'])
         self.manual('backup',project_id=self.project['id'],step_id=self.step['id'])
         target=self.root/'backup.db'

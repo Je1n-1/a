@@ -293,7 +293,7 @@ class PhaseTwo(unittest.TestCase):
             c.commit()
         result = upgrade(legacy, Path(self.temp.name) / "backups")
         self.assertEqual(
-            result["applied"], ["0002_timer_recovery", "0003_analytics", "0004_topics", "0005_scheduled_break", "0006_rest_time", "0007_projects", "0008_catalog_concurrency", "0009_objectives", "0010_study_routes", "0011_project_trash", "0012_objective_project_link", "0013_objective_hierarchy", "0014_objective_content_links", "0015_plan_kind"]
+            result["applied"], ["0002_timer_recovery", "0003_analytics", "0004_topics", "0005_scheduled_break", "0006_rest_time", "0007_projects", "0008_catalog_concurrency", "0009_objectives", "0010_study_routes", "0011_project_trash", "0012_objective_project_link", "0013_objective_hierarchy", "0014_objective_content_links", "0015_plan_kind", "0016_session_objective", "0017_objective_task_context", "0018_timer_task_links"]
         )
         self.assertTrue(result["existing_rows_preserved"])
         with closing(sqlite3.connect(result["backup"])) as backup:

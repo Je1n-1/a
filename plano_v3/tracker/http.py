@@ -179,7 +179,21 @@ def correction_history(conn, ident):
 @api.get("/analytics")
 @endpoint()
 def analytics_report(conn):
-    return analytics.report(conn, request.args)
+    result = analytics.report(conn, request.args)
+    rows = result.get("history", {}).get("rows", [])
+    if rows:
+        ids = [row["id"] for row in rows]
+        placeholders = ",".join("?" for _ in ids)
+        labels = {
+            row["id"]: dict(row)
+            for row in conn.execute(
+                f"SELECT id,objective_title,objective_stage_title,objective_task_title FROM study_sessions WHERE id IN ({placeholders})",
+                ids,
+            )
+        }
+        for row in rows:
+            row.update(labels.get(row["id"], {}))
+    return result
 
 
 @api.get("/analytics/export.csv")

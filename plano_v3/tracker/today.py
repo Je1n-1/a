@@ -21,4 +21,8 @@ def overview(conn: Connection, *, include_catalog: bool = True) -> dict[str, obj
                 WHERE t.needs_review=1 AND s.archived_at IS NULL AND c.archived_at IS NULL
                 ORDER BY t.subject_id""")
         ]
+        result["objectives"] = [dict(row) for row in conn.execute("""SELECT o.id,o.title,o.parent_id,
+            (SELECT p.title FROM objectives p WHERE p.id=o.parent_id) parent_title
+            FROM objectives o WHERE o.archived_at IS NULL
+            ORDER BY COALESCE(o.parent_id,o.id),o.parent_id IS NOT NULL,o.id""")]
     return result

@@ -23,6 +23,12 @@
    <div class="section-heading"><div><p class="eyebrow">UMA ATIVIDADE DE CADA VEZ</p><h2>Escolha seu foco</h2></div>{{ icon('book') }}</div>
    <form id="start-form">
     <label>Atividade<select id="activity-kind"><option value="study">Estudar disciplina</option><option value="project">Trabalhar em projeto</option></select></label>
+    <div id="objective-context" hidden>
+     <label>Objetivo relacionado <span class="muted">(opcional)</span><select id="today-objective"><option value="">Sem objetivo vinculado</option></select></label>
+     <label id="objective-stage-context" hidden>Etapa do plano <span class="muted">(opcional)</span><select id="today-objective-stage"><option value="">Sem etapa específica</option></select></label>
+     <label id="objective-task-context" hidden>Afazer da etapa <span class="muted">(opcional)</span><select id="today-objective-task"><option value="">Sem afazer específico</option></select></label>
+     <p id="objective-path-error" class="form-error" role="status" hidden></p>
+    </div>
     <div id="project-choice" hidden></div>
     <div id="study-choice">
      <label>Curso<select id="today-course"><option value="">Todos os cursos</option></select></label>

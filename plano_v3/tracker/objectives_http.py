@@ -1,6 +1,7 @@
 from flask import Blueprint, request
 from .http import endpoint, body
 from . import objectives
+from .domain import DomainError
 
 api = Blueprint('objectives', __name__, url_prefix='/api/objectives')
 
@@ -89,3 +90,24 @@ def revise(conn, ident):
 @endpoint(True)
 def task(conn, ident, task_id):
     return objectives.edit_task(conn, ident, task_id, body())
+
+
+@api.patch('/<int:ident>/tasks')
+@endpoint(True)
+def batch_tasks(conn, ident):
+    data = body()
+    return objectives.batch_update_tasks(conn, ident, data.get('updates', []), data.get('version'))
+
+
+@api.get('/<int:ident>/stages/<stage_key>/tasks')
+@endpoint()
+def stage_tasks(conn, ident, stage_key):
+    obj = objectives.detail(conn, ident)
+    stage = next((item for item in obj.get('stages', []) if item['stage_key'] == stage_key), None)
+    if not stage:
+        raise DomainError('Etapa não encontrada.', 404)
+    return {'tasks': [{
+        'task_key': task['task_key'], 'title': task['title'], 'status': task['status'],
+        'id': task['id'], 'needs_review': task['needs_review'],
+        'pending_requires': task['pending_requires'],
+    } for task in stage['tasks']]}

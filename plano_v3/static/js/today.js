@@ -27,12 +27,15 @@ import {
 let subjects = [],
   reviewSubjects = new Set(),
   courses = [],
+  objectivesList = [],
   timer = null,
   received = 0,
   busy = false,
   operationKey = crypto.randomUUID(),
   generation = 0,
   routeGeneration = 0,
+  objectivePathGeneration = 0,
+  objectiveDetails = null,
   routeContext = null,
   routeSubjectId = null,
   queueOpen = new Map(),
@@ -98,7 +101,7 @@ function paint() {
   $('#timer-status').textContent = timer ? (timer.rest_active ? 'Em intervalo' : timer.status === 'paused' ? 'Em pausa curta' : timer.project_id ? 'Em trabalho' : 'Em estudo') : 'Pronto para começar';
   $('#timer-status').classList.toggle('green', timer?.status === 'running');
   $('#clock-hint').textContent = timer ? (timer.rest_active ? 'Descanso programado. Retome quando voltar.' : timer.status === 'paused' ? 'Pausa curta em andamento.' : 'Um minuto de cada vez.') : 'Seu próximo passo começa aqui.';
-  $('#active-title').innerHTML = timer ? `<strong>${timer.project_id?'Projeto · ':''}${esc(timer.title)}</strong>${(timer.topic_name||timer.step_name)?`<span class="active-topic">${esc(timer.topic_name||timer.step_name)} · ${timer.project_id?'Trabalho':timer.session_kind==='review'?'Revisão':'Estudo'}</span>`:''}<small>${esc(timer.course_name||(timer.project_id?'Projeto independente':'Estudo avulso'))}</small>` : '';
+  $('#active-title').innerHTML = timer ? `<strong>${timer.project_id?'Projeto · ':''}${esc(timer.title)}</strong>${timer.objective_title?`<span class="active-objective">↳ Objetivo: ${esc(timer.objective_title)}</span>`:''}${timer.objective_stage_title?`<span class="active-objective">Etapa: ${esc(timer.objective_stage_title)}</span>`:''}${timer.objective_task_title?`<span class="active-objective">Afazer: ${esc(timer.objective_task_title)}</span>`:''}${(timer.topic_name||timer.step_name)?`<span class="active-topic">${esc(timer.topic_name||timer.step_name)} · ${timer.project_id?'Trabalho':timer.session_kind==='review'?'Revisão':'Estudo'}</span>`:''}<small>${esc(timer.course_name||(timer.project_id?'Projeto independente':'Estudo avulso'))}</small>` : '';
   $('#selection-card').hidden = !!timer;
   const needsReview = timer?.recovery_required;
   $('#recovery-notice').hidden = !needsReview;
@@ -150,6 +153,67 @@ function choices() {
       : 'Escolha uma disciplina na fila para habilitar o início do relógio.';
   $('#free-label').hidden = $('#today-subject').value !== 'free';
   updateStartAvailability();
+}
+function populateObjectives(selectedId = '') {
+  const wrap = $('#objective-context'), select = $('#today-objective');
+  wrap.hidden = !objectivesList.length;
+  const children = new Map();
+  for (const item of objectivesList) {
+    if (item.parent_id != null) {
+      if (!children.has(item.parent_id)) children.set(item.parent_id, []);
+      children.get(item.parent_id).push(item);
+    }
+  }
+  const roots = objectivesList.filter(item => item.parent_id == null);
+  const options = roots.map(root => {
+    const subs = children.get(root.id) || [];
+    if (!subs.length) return `<option value="${root.id}">${esc(root.title)}</option>`;
+    return `<optgroup label="${esc(root.title)}"><option value="${root.id}">${esc(root.title)} (geral)</option>${subs.map(child => `<option value="${child.id}">${esc(child.title)}</option>`).join('')}</optgroup>`;
+  }).join('');
+  select.innerHTML = '<option value="">Sem objetivo vinculado</option>' + options;
+  select.value = selectedId == null ? '' : String(selectedId);
+}
+function fillObjectiveTasks(selectedTaskKey = '') {
+  const stageKey = $('#today-objective-stage').value;
+  const stage = objectiveDetails?.stages?.find(item => item.stage_key === stageKey);
+  const wrap = $('#objective-task-context'), select = $('#today-objective-task');
+  select.innerHTML = '<option value="">Sem afazer específico</option>' +
+    (stage?.tasks || []).map(task => `<option value="${esc(task.task_key)}">${esc(task.title)}</option>`).join('');
+  wrap.hidden = !stage?.tasks?.length;
+  select.value = selectedTaskKey || '';
+}
+async function loadObjectivePath(objectiveId, stageKey = '', taskKey = '') {
+  const request = ++objectivePathGeneration;
+  const stageWrap = $('#objective-stage-context'), taskWrap = $('#objective-task-context');
+  const stageSelect = $('#today-objective-stage'), error = $('#objective-path-error');
+  objectiveDetails = null;
+  stageWrap.hidden = true;
+  taskWrap.hidden = true;
+  error.hidden = true;
+  error.textContent = '';
+  if (!objectiveId) {
+    stageSelect.innerHTML = '<option value="">Sem etapa específica</option>';
+    $('#today-objective-task').innerHTML = '<option value="">Sem afazer específico</option>';
+    return;
+  }
+  stageSelect.disabled = true;
+  stageSelect.innerHTML = '<option value="">Carregando etapas…</option>';
+  try {
+    const details = await api(`/objectives/${Number(objectiveId)}`);
+    if (request !== objectivePathGeneration) return;
+    objectiveDetails = details;
+    stageSelect.innerHTML = '<option value="">Sem etapa específica</option>' +
+      (details.stages || []).map(stage => `<option value="${esc(stage.stage_key)}">${esc(stage.title)}</option>`).join('');
+    stageSelect.disabled = false;
+    stageWrap.hidden = !details.stages?.length;
+    stageSelect.value = stageKey || '';
+    fillObjectiveTasks(taskKey);
+  } catch (cause) {
+    if (request !== objectivePathGeneration) return;
+    stageSelect.disabled = false;
+    error.textContent = 'Não foi possível carregar as etapas deste objetivo. Tente selecionar o objetivo novamente.';
+    error.hidden = false;
+  }
 }
 function paintRecent({summary: totals}) {
   summaryBase = totals;
@@ -243,6 +307,15 @@ $('#today-subject').onchange = () => {
   operationKey = crypto.randomUUID();
   prepareTopic();
 };
+$('#today-objective').onchange = async () => {
+  operationKey = crypto.randomUUID();
+  await loadObjectivePath($('#today-objective').value);
+};
+$('#today-objective-stage').onchange = () => {
+  operationKey = crypto.randomUUID();
+  fillObjectiveTasks();
+};
+$('#today-objective-task').onchange = () => { operationKey = crypto.randomUUID(); };
 $('#subject-queue').addEventListener('toggle', e=>{
   const group=e.target.closest('details.queue-group');
   if(group)queueOpen.set(group.dataset.queueGroup,group.open);
@@ -268,6 +341,9 @@ $('#start-form').onsubmit = async e => {
       ...(isProject()?workPicker.values():picker.values()),
       subject_id: isProject() ? null : selected === 'free' ? null : Number(selected),
       title: $('#free-title').value,
+      objective_id: $('#today-objective').value ? Number($('#today-objective').value) : null,
+      objective_stage_key: $('#today-objective-stage').value || null,
+      objective_task_key: $('#today-objective-task').value || null,
       operation_key: operationKey
     }));
     operationKey = crypto.randomUUID();
@@ -387,7 +463,7 @@ $('#manual-session').onclick = async () => {
     const {
       openManual
     } = await import('./manual-session.js');
-    openManual(subjects, recent);
+    openManual(subjects, recent, {objectives: objectivesList});
   } catch (error) {
     toast(error.message);
   }
@@ -415,6 +491,10 @@ async function init() {
       subjects,
       timer
     } = data);
+    objectivesList = data.objectives || [];
+    const selectedObjective = timer?.objective_id || $('#today-objective').value || '';
+    populateObjectives(selectedObjective);
+    await loadObjectivePath(selectedObjective, timer?.objective_stage_key || '', timer?.objective_task_key || '');
     reviewSubjects = new Set(data.review_subject_ids || []);
     loaded = true;
     received = performance.now();

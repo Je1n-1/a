@@ -5,6 +5,7 @@ import {
 import {
   $,
   esc,
+  api,
   send,
   dialog,
   toast
@@ -14,14 +15,17 @@ import {
   localInput
 } from './study-format.js';
 
-export function openManual(subjects, onSaved, {projectId=null}={}) {
+export function openManual(subjects, onSaved, {projectId=null, objectives=[]}={}) {
   const operationKey = crypto.randomUUID();
   const options = subjects.map(s => `<option value="${s.id}">${esc(s.name)} · ${esc(s.course_name)}</option>`).join('');
+  const objectiveOptions = objectives.map(o => `<option value="${o.id}">${o.parent_title?`↳ ${esc(o.parent_title)} · `:''}${esc(o.title)}</option>`).join('');
   let picker, workPicker;
   const el = dialog(projectId?'Registrar trabalho':'Registrar estudo', `
   <p class="field-help">Horários no fuso America/Sao_Paulo. Informe somente o tempo de atividade, sem pausas ou intervalos.</p>
   <div data-project-picker ${projectId?'':'hidden'}></div><div ${projectId?'hidden':''}><label>Disciplina<select name="subject_id"><option value="">Estudo avulso</option>${options}</select></label>
   <div data-topic-picker hidden></div><label data-free>Nome do estudo<input name="title" maxlength="200" placeholder="Estudo avulso"></label></div>
+  ${objectives.length?`<label>Objetivo relacionado <span class="muted">(opcional)</span><select name="objective_id"><option value="">Sem objetivo vinculado</option>${objectiveOptions}</select></label>`:''}
+  ${objectives.length?`<label data-objective-stage hidden>Etapa do plano <span class="muted">(opcional)</span><select name="objective_stage_key"><option value="">Sem etapa específica</option></select></label><label data-objective-task hidden>Afazer da etapa <span class="muted">(opcional)</span><select name="objective_task_key"><option value="">Sem afazer específico</option></select></label><p data-objective-error class="form-error" role="status" hidden></p>`:''}
   <label>Como deseja informar?<select name="mode"><option value="duration">Duração, sem horários</option><option value="times">Horário de início e fim</option></select></label>
   <div data-duration class="dialog-grid"><label>Data<input name="date" type="date" value="${localInput(Date.now()).slice(0,10)}" required></label><label>Duração em minutos<input name="minutes" type="number" min="1" max="1440" step="1" required></label></div>
   <div data-times hidden><label>Início<input name="started_at" type="datetime-local" step="1" disabled></label><label>Fim<input name="ended_at" type="datetime-local" step="1" disabled></label></div>
@@ -30,6 +34,9 @@ export function openManual(subjects, onSaved, {projectId=null}={}) {
       ...values,
       ...(projectId?workPicker.values():picker.values()),
       subject_id: projectId?null:values.subject_id ? Number(values.subject_id) : null,
+      objective_id: values.objective_id ? Number(values.objective_id) : null,
+      objective_stage_key: values.objective_stage_key || null,
+      objective_task_key: values.objective_task_key || null,
       duration_seconds: values.mode === 'duration' ? Number(values.minutes) * 60 : undefined,
       operation_key: operationKey
     });
@@ -38,6 +45,36 @@ export function openManual(subjects, onSaved, {projectId=null}={}) {
   }, 'Salvar estudo');
   if(projectId){workPicker=projectPicker($('[data-project-picker]',el));workPicker.load(projectId);}
   picker = topicPicker($('[data-topic-picker]', el));
+  if (objectives.length) {
+    const objectiveSelect = $('[name=objective_id]', el), stageWrap = $('[data-objective-stage]', el),
+      taskWrap = $('[data-objective-task]', el), stageSelect = $('[name=objective_stage_key]', el),
+      taskSelect = $('[name=objective_task_key]', el), error = $('[data-objective-error]', el);
+    let details = null, request = 0;
+    const fillTasks = () => {
+      const stage = details?.stages?.find(item => item.stage_key === stageSelect.value);
+      taskSelect.innerHTML = '<option value="">Sem afazer específico</option>' +
+        (stage?.tasks || []).map(task => `<option value="${esc(task.task_key)}">${esc(task.title)}</option>`).join('');
+      taskWrap.hidden = !stage?.tasks?.length;
+    };
+    objectiveSelect.onchange = async () => {
+      const sequence = ++request, objectiveId = objectiveSelect.value;
+      details = null;stageWrap.hidden = true;taskWrap.hidden = true;error.hidden = true;
+      stageSelect.innerHTML = '<option value="">Sem etapa específica</option>';
+      taskSelect.innerHTML = '<option value="">Sem afazer específico</option>';
+      if (!objectiveId) return;
+      stageSelect.disabled = true;stageSelect.innerHTML = '<option value="">Carregando etapas…</option>';
+      try {
+        details = await api(`/objectives/${Number(objectiveId)}`);
+        if (sequence !== request) return;
+        stageSelect.innerHTML = '<option value="">Sem etapa específica</option>' +
+          (details.stages || []).map(stage => `<option value="${esc(stage.stage_key)}">${esc(stage.title)}</option>`).join('');
+        stageWrap.hidden = !details.stages?.length;
+      } catch {
+        if (sequence === request) {error.textContent='Não foi possível carregar as etapas.';error.hidden=false;}
+      } finally {if (sequence === request) stageSelect.disabled=false;}
+    };
+    stageSelect.onchange = fillTasks;
+  }
   $('[name=subject_id]', el).onchange = e => {
     $('[data-free]', el).hidden = !!e.target.value;
     picker.load(e.target.value);

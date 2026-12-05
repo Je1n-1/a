@@ -128,7 +128,7 @@ function taskRow(t) {
   return `<article class="objective-task" id="objective-task-${t.id}" data-task="${t.id}" tabindex="-1">${check}
     <div><h3>${esc(t.title)}</h3><p>${esc(t.description)}</p></div>
     <div class="objective-source">${t.source?sourceLink(t.source):'<span class="muted">Afazer independente</span>'}${t.source&&t.status==='completed'?'<span class="source-completed">✓ Concluído na origem</span>':''}${requires.map(r=>`<button class="objective-requirement ${t.pending_requires.includes(r.task_key)?'pending':''}" data-action="jump" data-task-id="${r.id}" title="Ir para o pré-requisito">${r.needs_review?'Revisar':r.status==='completed'?'✓ Requisito':'Pré-requisito'}: ${esc(r.title)}</button>`).join('')}</div>
-    <div class="task-time"><small>Previstas</small>${hours(t.planned_minutes*60)}</div><div class="task-time"><small>Registradas</small>${t.source?hours(t.effective_seconds):'—'}</div>
+    <div class="task-time"><small>Previstas</small>${hours(t.planned_minutes*60)}</div><div class="task-time"><small>Registradas</small>${t.source||t.effective_seconds?hours(t.effective_seconds):'—'}</div>
     <div class="objective-task-controls"><button class="objective-status ${t.status}" data-action="task" data-task-id="${t.id}" aria-label="Estado e revisão de ${esc(t.title)}">${labels[t.status]} <span aria-hidden="true">⌄</span></button>${t.needs_review?'<span class="objective-review-flag">⚑ Revisar depois</span>':''}</div></article>`;
 }
 function linkedProjectsSection(o) {

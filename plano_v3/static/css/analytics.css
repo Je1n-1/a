@@ -31,3 +31,5 @@
 @media(max-width:600px){.analysis-disclosure>summary{align-items:flex-start;padding:13px}.analysis-disclosure>summary span{max-width:55%;font-size:11px}}
 .day-bar{border-radius:6px 6px 2px 2px;background:linear-gradient(to top,var(--action),var(--accent-text));box-shadow:0 0 14px color-mix(in srgb,var(--accent) 20%,transparent);transition:filter .15s,box-shadow .15s}.day-column:nth-child(3n+2) .day-bar{background:linear-gradient(to top,var(--action),var(--chart-bar))}.day-column:focus-visible .day-bar,.day-column:hover .day-bar{filter:brightness(1.18);box-shadow:0 0 18px color-mix(in srgb,var(--accent) 35%,transparent)}
 .history-actions{position:static}.history-actions>div{position:static;min-width:150px;display:grid;gap:6px;margin-top:6px;padding:8px;background:var(--panel);border:1px solid var(--border);border-radius:8px}
+
+.history-objective{color:var(--accent-text)!important;font-size:11px;margin-top:2px}

@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta
 from . import catalog, topics, projects
 from .domain import DomainError, LOCAL_ZONE, clean, get, now
+from .objective_context import resolve as resolve_objective_context
 from .sessions import instant, rebuild_days
 
 RECOVERY_SECONDS = 8 * 3600
@@ -41,6 +42,11 @@ def snapshot(conn, ident, current=None):
         timer["course_name"] = get(conn, "courses", timer["project_course_id"])["name"]
     session = conn.execute("SELECT id FROM study_sessions WHERE timer_id=?", (ident,)).fetchone()
     timer["session_id"] = session["id"] if session else None
+    timer["objective_task_keys"] = [row[0] for row in conn.execute(
+        "SELECT task_key FROM timer_task_links WHERE timer_id=? ORDER BY task_key", (ident,)
+    )]
+    if not timer["objective_task_keys"] and timer["objective_task_key"]:
+        timer["objective_task_keys"] = [timer["objective_task_key"]]
     confirmation = conn.execute(
         "SELECT confirmed_at FROM timer_recoveries WHERE timer_id=? ORDER BY id DESC LIMIT 1",
         (ident,),
@@ -68,19 +74,33 @@ def start(conn, values):
     subject_id = values.get("subject_id")
     if subject_id is not None and (isinstance(subject_id, bool) or not isinstance(subject_id, int)):
         raise DomainError("Selecione uma disciplina válida.")
+    objective_id, objective_title, stage_key, stage_title, task_key, task_title, extra_tasks = _resolve_objective(conn, values)
     new_name = clean(values.get("new_topic_name"), "Nome do tópico")
     previous = conn.execute("SELECT * FROM timers WHERE operation_key=?", (token,)).fetchone()
     if previous:
+        stored_keys = [row[0] for row in conn.execute(
+            "SELECT task_key FROM timer_task_links WHERE timer_id=? ORDER BY task_key", (previous["id"],)
+        )]
+        if not stored_keys and previous["objective_task_key"]:
+            stored_keys = [previous["objective_task_key"]]
+        requested_keys = sorted(([task_key] if task_key else []) + [item["task_key"] for item in extra_tasks])
         same_topic = (
             catalog.key(previous["topic_name"] or "") == catalog.key(new_name)
             if new_name
             else previous["topic_id"] == values.get("topic_id")
         )
         same_kind = previous["session_kind"] == values.get("session_kind", previous["session_kind"])
-        if previous["subject_id"] != subject_id or not same_topic or not same_kind or previous["project_id"] != values.get("project_id") or previous["step_id"] != values.get("step_id"):
+        if (previous["subject_id"] != subject_id or not same_topic or not same_kind
+                or previous["project_id"] != values.get("project_id")
+                or previous["step_id"] != values.get("step_id")
+                or previous["objective_id"] != objective_id
+                or previous["objective_stage_key"] != stage_key
+                or previous["objective_task_key"] != task_key):
             raise DomainError(
                 "Identificador já utilizado em outro estudo. Confira a sessão atual.", 409
             )
+        if sorted(stored_keys) != requested_keys:
+            raise DomainError("Identificador já utilizado em outra seleção de afazeres.", 409)
         return snapshot(conn, previous["id"])
     if active(conn):
         raise DomainError(
@@ -100,7 +120,7 @@ def start(conn, values):
     topic = topics.link(conn, subject_id, values, allow_create=True)
     stamp = now()
     ident = conn.execute(
-        "INSERT INTO timers(subject_id,title,status,started_at,operation_key,topic_id,topic_name,session_kind) VALUES (?,?,'running',?,?,?,?,?)",
+        "INSERT INTO timers(subject_id,title,status,started_at,operation_key,topic_id,topic_name,session_kind,objective_id,objective_title,objective_stage_key,objective_stage_title,objective_task_key,objective_task_title) VALUES (?,?,'running',?,?,?,?,?,?,?,?,?,?,?)",
         (
             subject_id,
             title,
@@ -109,8 +129,20 @@ def start(conn, values):
             topic["topic_id"],
             topic["topic_name"],
             topic["session_kind"],
+            objective_id,
+            objective_title,
+            stage_key,
+            stage_title,
+            task_key,
+            task_title,
         ),
     ).lastrowid
+    all_tasks = ([{"task_key": task_key, "task_title": task_title}] if task_key else []) + extra_tasks
+    if all_tasks and objective_id and stage_key:
+        conn.executemany(
+            "INSERT INTO timer_task_links(timer_id,objective_id,stage_key,task_key,task_title) VALUES (?,?,?,?,?)",
+            [(ident, objective_id, stage_key, item["task_key"], item["task_title"]) for item in all_tasks],
+        )
     conn.execute(
         "INSERT INTO timer_intervals(timer_id,kind,started_at) VALUES (?,'focus',?)", (ident, stamp)
     )
@@ -123,6 +155,11 @@ def check_version(timer, values):
         raise DomainError(
             "O relógio mudou em outra aba. O estado foi atualizado; confira e tente novamente.", 409
         )
+
+
+def _resolve_objective(conn, values):
+    """Validate and snapshot an optional objective/stage/task label."""
+    return resolve_objective_context(conn, values)
 
 
 def recover(conn, ident, values):
@@ -246,7 +283,9 @@ def transition(conn, ident, action, values, *, _at=None):
         )
         session_id = conn.execute(
             """INSERT INTO study_sessions(timer_id,subject_id,title,source,started_at,ended_at,
-            local_date,effective_seconds,break_seconds,note,created_at) VALUES (?,?,?,'timer',?,?,?,?,?,?,?)""",
+            local_date,effective_seconds,break_seconds,note,created_at,objective_id,objective_title,
+            objective_stage_key,objective_stage_title,objective_task_key,objective_task_title)
+            VALUES (?,?,?,'timer',?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 ident,
                 timer["subject_id"],
@@ -258,6 +297,12 @@ def transition(conn, ident, action, values, *, _at=None):
                 totals["break_seconds"],
                 note,
                 stamp,
+                timer["objective_id"],
+                timer["objective_title"],
+                timer["objective_stage_key"],
+                timer["objective_stage_title"],
+                timer["objective_task_key"],
+                timer["objective_task_title"],
             ),
         ).lastrowid
         conn.execute(
@@ -265,6 +310,16 @@ def transition(conn, ident, action, values, *, _at=None):
             (timer["topic_id"], timer["topic_name"], timer["session_kind"], totals["rest_seconds"], session_id),
         )
         projects.attach(conn, "study_sessions", session_id, timer)
+        task_links = conn.execute(
+            "SELECT objective_id,stage_key,task_key,task_title FROM timer_task_links WHERE timer_id=?",
+            (ident,),
+        ).fetchall()
+        if task_links:
+            conn.executemany(
+                "INSERT INTO session_task_links(session_id,objective_id,stage_key,task_key,task_title) VALUES (?,?,?,?,?)",
+                [(session_id, row["objective_id"], row["stage_key"], row["task_key"], row["task_title"])
+                 for row in task_links],
+            )
         if values.get("topic_result") is not None:
             if timer["topic_id"] is None or not isinstance(values["topic_result"], dict):
                 raise DomainError("Escolha um tópico para registrar sua conclusão ou revisão.")

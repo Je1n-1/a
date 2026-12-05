@@ -3,6 +3,7 @@
 from datetime import date, datetime, time, timedelta, timezone
 from . import catalog, topics, projects, requests
 from .domain import DomainError, LOCAL_ZONE, clean, get, now
+from .objective_context import resolve as resolve_objective_context
 
 
 def instant(value, label):
@@ -110,6 +111,8 @@ def manual(conn, values):
         title = subject["name"]
     else:
         title = clean(values.get("title") or "Estudo avulso", "Nome do estudo", required=True)
+    (objective_id, objective_title, stage_key, stage_title,
+     task_key, task_title, extra_tasks) = resolve_objective_context(conn, values)
     stamp = now()
     current = instant(stamp, "Agora")
     mode = values.get("mode")
@@ -143,15 +146,23 @@ def manual(conn, values):
     note = clean(values.get("note"), "O que estudei", 5000)
     ident = conn.execute(
         """INSERT INTO study_sessions
-        (subject_id,title,source,started_at,ended_at,local_date,effective_seconds,note,created_at,request_key)
-        VALUES (?,?,'manual',?,?,?,?,?,?,?)""",
-        (subject_id, title, started, ended, local_date, seconds, note, stamp, request_key),
+        (subject_id,title,source,started_at,ended_at,local_date,effective_seconds,note,created_at,request_key,
+         objective_id,objective_title,objective_stage_key,objective_stage_title,objective_task_key,objective_task_title)
+        VALUES (?,?,'manual',?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (subject_id, title, started, ended, local_date, seconds, note, stamp, request_key,
+         objective_id, objective_title, stage_key, stage_title, task_key, task_title),
     ).lastrowid
     conn.execute(
         "UPDATE study_sessions SET topic_id=?,topic_name=?,session_kind=? WHERE id=?",
         (topic["topic_id"], topic["topic_name"], topic["session_kind"], ident),
     )
     projects.attach(conn, "study_sessions", ident, project)
+    all_tasks = ([{"task_key": task_key, "task_title": task_title}] if task_key else []) + extra_tasks
+    if all_tasks and objective_id and stage_key:
+        conn.executemany(
+            "INSERT INTO session_task_links(session_id,objective_id,stage_key,task_key,task_title) VALUES (?,?,?,?,?)",
+            [(ident, objective_id, stage_key, item["task_key"], item["task_title"]) for item in all_tasks],
+        )
     conn.execute('UPDATE study_sessions SET request_signature=? WHERE id=?', (request_signature, ident))
     rebuild_days(conn, ident)
     return detail(conn, ident)

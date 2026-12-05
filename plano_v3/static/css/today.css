@@ -54,3 +54,9 @@
 @media(max-width:800px){.today-layout{grid-template-columns:1fr}.clock-card{max-width:none}.clock{width:300px}.clock-top{justify-content:space-between}.today-totals .metric-card{min-height:100px}.today-totals strong{font-size:23px}#recent{grid-template-columns:1fr}}
 @media(max-width:500px){.today-totals{gap:10px}.today-totals .metric-card{flex-direction:column;gap:8px;padding:16px}.today-hero{gap:20px}.today-hero h1{font-size:38px}.clock{width:min(100%,250px)}.clock-top h2{font-size:19px}#study-choice,#start-topics{grid-template-columns:1fr}.start-toolbar{align-items:stretch;flex-direction:column}.start-toolbar .button{width:100%}.recent-item{flex-direction:column}.recent-time{text-align:left;display:flex;flex-wrap:wrap;align-items:center;gap:12px}.recent-time small{margin:0}.today-subject-card{padding:12px}}
 
+
+.active-objective{display:block;color:var(--accent-text);font-size:12px;margin-top:5px}
+#objective-context{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+#objective-context>label:first-child,#objective-path-error{grid-column:1/-1}
+#objective-context[hidden]{display:none}
+@media(max-width:500px){#objective-context{grid-template-columns:1fr}}

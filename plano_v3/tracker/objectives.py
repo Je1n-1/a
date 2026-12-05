@@ -445,6 +445,36 @@ def edit_task(conn, ident, task_id, values):
     return detail(conn, ident)
 
 
+def batch_update_tasks(conn, ident, updates, obj_version):
+    """Update several independent task statuses in one versioned mutation."""
+    if not isinstance(updates, list) or not updates:
+        raise DomainError('Envie uma lista de atualizações.')
+    obj = get(conn, 'objectives', ident)
+    _check_version(obj, {'version': obj_version})
+    if obj['archived_at']:
+        raise DomainError('Restaure o objetivo antes de atualizar afazeres.')
+    task_ids = [item.get('task_id') if isinstance(item, dict) else None for item in updates]
+    if any(type(task_id) is not int for task_id in task_ids):
+        raise DomainError('task_id deve ser um inteiro.')
+    if len(task_ids) != len(set(task_ids)):
+        raise DomainError('Afazeres duplicados na lista.')
+    validated = []
+    for item, task_id in zip(updates, task_ids):
+        status = item.get('status')
+        if not isinstance(status, str) or status not in STATUSES:
+            raise DomainError(f'Status inválido para o afazer {task_id}.')
+        task = get(conn, 'objective_tasks', task_id)
+        if task['objective_id'] != ident:
+            raise DomainError(f'O afazer {task_id} não pertence a este objetivo.')
+        linked = any(task[column] is not None for _, column in KINDS.values())
+        if linked:
+            raise DomainError(f"O afazer '{task['title']}' tem vínculo automático. Altere-o na origem.")
+        validated.append((status, task_id))
+    conn.executemany('UPDATE objective_tasks SET status=? WHERE id=?', validated)
+    conn.execute('UPDATE objectives SET updated_at=?,version=version+1 WHERE id=?', (now(), ident))
+    return detail(conn, ident)
+
+
 def detail(conn, ident, sources=None):
     obj = get(conn, 'objectives', ident)
     if obj.get('deadline'):
@@ -481,18 +511,32 @@ def detail(conn, ident, sources=None):
     for row in conn.execute('''SELECT d.task_id,d.prerequisite_id FROM objective_dependencies d
             JOIN objective_tasks t ON t.id=d.task_id WHERE t.objective_id=?''', (ident,)):
         by_id[row['task_id']]['requires'].append(by_id[row['prerequisite_id']]['task_key'])
-    conditions, args = [], []
+    conditions, args = ['objective_id=?'], [ident]
     for task in tasks:
         if task['source']:
             column = KINDS[task['source']['kind']][1]
             conditions.append(column + '=?')
             args.append(task['source']['id'])
-    records = [dict(r) for r in conn.execute('SELECT * FROM study_sessions WHERE ' + ' OR '.join(conditions) + ' ORDER BY local_date DESC,id DESC', args)] if conditions else []
-    # OR selects each study_sessions row once, including parent/child overlapping links.
+    records = [dict(r) for r in conn.execute('SELECT * FROM study_sessions WHERE (' + ') OR ('.join(conditions) + ') ORDER BY local_date DESC,id DESC', args)]
+    # OR selects each session once, even when it has an objective and source links.
+    source_records = [s for s in records if s['objective_id'] != ident or
+                      (s['objective_stage_key'] is None and s['objective_task_key'] is None)]
+    linked_tasks = {}
+    linked_stages = {}
+    for row in conn.execute('SELECT session_id,stage_key,task_key FROM session_task_links WHERE objective_id=?', (ident,)):
+        linked_tasks.setdefault(row['task_key'], set()).add(row['session_id'])
+        linked_stages.setdefault(row['stage_key'], set()).add(row['session_id'])
     for task in tasks:
         source = task['source']
-        matched = [s for s in records if source and s[KINDS[source['kind']][1]] == source['id']]
-        task['effective_seconds'] = sum(s['effective_seconds'] for s in matched)
+        direct = [s for s in records if s['objective_id'] == ident and
+                  s['objective_task_key'] == task['task_key']]
+        direct.extend(s for s in records if s['id'] in linked_tasks.get(task['task_key'], set()))
+        matched = [s for s in source_records if source and
+                   s[KINDS[source['kind']][1]] == source['id']]
+        attributed = {s['id']: s for s in [*direct, *matched]}
+        task['effective_seconds'] = sum(s['effective_seconds'] for s in attributed.values())
+        if task['status'] == 'not_started' and direct:
+            task['status'] = 'in_progress'
         if source and task['status'] == 'not_started' and matched and source['kind'] in ('topic', 'step'):
             task['status'] = 'in_progress'
     by_key = {t['task_key']: t for t in tasks}
@@ -502,7 +546,14 @@ def detail(conn, ident, sources=None):
         stage['tasks'] = [t for t in tasks if t['stage_id'] == stage['id']]
         stage['completed'] = sum(t['status'] == 'completed' for t in stage['tasks'])
         stage['planned_minutes'] = sum(t['planned_minutes'] for t in stage['tasks'])
-        stage['effective_seconds'] = sum(s['effective_seconds'] for s in records if any(t['source'] and s[KINDS[t['source']['kind']][1]] == t['source']['id'] for t in stage['tasks']))
+        direct = [s for s in records if s['objective_id'] == ident and
+                  s['objective_stage_key'] == stage['stage_key']]
+        direct.extend(s for s in records if s['id'] in linked_stages.get(stage['stage_key'], set()))
+        matched = [s for s in source_records if any(
+            t['source'] and s[KINDS[t['source']['kind']][1]] == t['source']['id']
+            for t in stage['tasks'])]
+        attributed = {s['id']: s for s in [*direct, *matched]}
+        stage['effective_seconds'] = sum(s['effective_seconds'] for s in attributed.values())
     obj.update(stages=stages, task_count=len(tasks), completed=sum(t['status'] == 'completed' for t in tasks),
                planned_minutes=sum(t['planned_minutes'] for t in tasks), effective_seconds=sum(s['effective_seconds'] for s in records),
                review_count=sum(t['needs_review'] for t in tasks), recent=records[:5])
