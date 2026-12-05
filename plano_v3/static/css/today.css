@@ -76,3 +76,9 @@
 .task-done-group>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0 7px 7px}
 .task-done-group .task-check-item{cursor:default}
 @media(max-width:600px){.task-checklist,.task-done-group>div{grid-template-columns:1fr}}
+.finish-tasks{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin:12px 0}
+.finish-tasks legend{font-size:11px;font-weight:650;letter-spacing:.06em;color:var(--muted);text-transform:uppercase;padding:0 6px}
+.finish-task-row{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.finish-task-row:last-child{border-bottom:0}
+.finish-task-title{flex:1;font-size:13px;min-width:140px;overflow-wrap:anywhere}
+.finish-task-row select{font-size:12px;max-width:240px}

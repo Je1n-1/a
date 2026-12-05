@@ -325,6 +325,27 @@ def transition(conn, ident, action, values, *, _at=None):
                 raise DomainError("Escolha um tópico para registrar sua conclusão ou revisão.")
             topics.update(conn, timer["topic_id"], values["topic_result"])
         rebuild_days(conn, session_id)
+        task_updates = values.get("task_updates")
+        if isinstance(task_updates, list) and task_updates and timer.get("objective_id"):
+            from .objectives import batch_update_from_session
+            linked = conn.execute(
+                "SELECT task_key FROM timer_task_links WHERE timer_id=? AND objective_id=?",
+                (ident, timer["objective_id"]),
+            ).fetchall()
+            allowed_keys = {row["task_key"] for row in linked}
+            if not allowed_keys and timer.get("objective_task_key"):
+                allowed_keys.add(timer["objective_task_key"])
+            placeholders = ",".join("?" for _ in allowed_keys)
+            allowed_ids = set()
+            if placeholders:
+                allowed_ids = {row[0] for row in conn.execute(
+                    f"SELECT id FROM objective_tasks WHERE objective_id=? AND task_key IN ({placeholders})",
+                    [timer["objective_id"], *allowed_keys],
+                )}
+            selected_updates = [update for update in task_updates
+                                if isinstance(update, dict) and type(update.get("task_id")) is int
+                                and update["task_id"] in allowed_ids]
+            batch_update_from_session(conn, timer["objective_id"], selected_updates)
     return snapshot(conn, ident, stamp)
 
 

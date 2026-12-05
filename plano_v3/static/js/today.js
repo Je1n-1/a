@@ -477,19 +477,33 @@ $('#timer-actions').onclick = async e => {
     return;
   }
   if (verb === 'finish') {
-    let topic = null;
+    let topic = null, sessionTasks = [];
     try {
       if (target.topic_id) topic = (await api('/topics?archived=1&subject_id=' + target.subject_id)).find(t => t.id === target.topic_id);
+      if (target.objective_id) {
+        const data = await api(`/objectives/${target.objective_id}/session-tasks?timer_id=${target.id}`);
+        sessionTasks = data.tasks || [];
+      }
     } catch (error) {
       toast(error.message);
       return;
     }
-    return dialog(target.project_id?'Finalizar trabalho':'Finalizar estudo', `<p>Tempo líquido: <strong>${duration(elapsed())}</strong>. O relógio continua no estado atual até confirmar.</p>${topic ? `<p><strong>Tópico: ${esc(target.topic_name)}</strong></p><div class="dialog-grid"><label>Conclusão<select name="completed"><option value="">Manter: ${topic.completed?'concluído':'não concluído'}</option><option value="true">Marcar como concluído</option><option value="false">Marcar como não concluído</option></select></label><label>Revisão<select name="needs_review"><option value="">Manter: ${topic.needs_review?'necessária':'não pendente'}</option><option value="true">Precisa de revisão</option><option value="false">Revisão realizada / sem pendência</option></select></label></div>` : ''}<label>O que fiz nesta sessão <span class="muted">(opcional)</span><textarea name="note" maxlength="5000" placeholder="Ex.: exercícios feitos e dúvidas que ficaram"></textarea></label>`, async values => {
+    const taskSection = sessionTasks.length ? `<fieldset class="finish-tasks"><legend>Afazeres desta sessão</legend>${sessionTasks.map(task => {
+      const current = task.needs_review ? 'revisão pendente'
+        : task.status === 'completed' ? 'concluído'
+        : task.status === 'in_progress' ? 'em andamento' : 'não iniciado';
+      return `<div class="finish-task-row"><span class="finish-task-title">${esc(task.title)}</span><select name="task_${task.task_id}" ${task.linked?'disabled title="Status automático: altere na origem vinculada."':''}><option value="">Manter (${current})</option><option value="in_progress">Marcar em andamento</option><option value="completed">Marcar como concluído</option></select>${task.linked?'<small class="muted">Status automático</small>':''}</div>`;
+    }).join('')}</fieldset>` : '';
+    return dialog(target.project_id?'Finalizar trabalho':'Finalizar estudo', `<p>Tempo líquido: <strong>${duration(elapsed())}</strong>. O relógio continua no estado atual até confirmar.</p>${taskSection}${topic ? `<p><strong>Tópico: ${esc(target.topic_name)}</strong></p><div class="dialog-grid"><label>Conclusão<select name="completed"><option value="">Manter: ${topic.completed?'concluído':'não concluído'}</option><option value="true">Marcar como concluído</option><option value="false">Marcar como não concluído</option></select></label><label>Revisão<select name="needs_review"><option value="">Manter: ${topic.needs_review?'necessária':'não pendente'}</option><option value="true">Precisa de revisão</option><option value="false">Revisão realizada / sem pendência</option></select></label></div>` : ''}<label>O que fiz nesta sessão <span class="muted">(opcional)</span><textarea name="note" maxlength="5000" placeholder="Ex.: exercícios feitos e dúvidas que ficaram"></textarea></label>`, async values => {
       const result = {};
       for (const field of ['completed', 'needs_review'])
         if (values[field]) result[field] = values[field] === 'true';
+      const task_updates = sessionTasks
+        .filter(task => !task.linked && values[`task_${task.task_id}`])
+        .map(task => ({task_id: task.task_id, status: values[`task_${task.task_id}`]}));
       await action(target, 'finish', {
         note: values.note,
+        task_updates: task_updates.length ? task_updates : undefined,
         ...(Object.keys(result).length ? {
           topic_result: {
             version: topic.version,
@@ -541,9 +555,12 @@ async function init() {
     } = data);
     objectivesList = data.objectives || [];
     const selectedObjective = timer?.objective_id || $('#today-objective').value || '';
+    const selectedStage = timer?.objective_stage_key || $('#today-objective-stage').value || '';
+    const activeTaskKeys = timer?.objective_task_keys || (timer?.objective_task_key
+      ? [timer.objective_task_key]
+      : [...selectedTaskKeys]);
     populateObjectives(selectedObjective);
-    const selectedTaskKeys = timer?.objective_task_keys || (timer?.objective_task_key ? [timer.objective_task_key] : []);
-    await loadObjectivePath(selectedObjective, timer?.objective_stage_key || '', selectedTaskKeys);
+    await loadObjectivePath(selectedObjective, selectedStage, activeTaskKeys);
     reviewSubjects = new Set(data.review_subject_ids || []);
     loaded = true;
     received = performance.now();

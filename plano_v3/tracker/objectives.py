@@ -475,6 +475,34 @@ def batch_update_tasks(conn, ident, updates, obj_version):
     return detail(conn, ident)
 
 
+def batch_update_from_session(conn, objective_id, task_updates):
+    """Apply confirmed timer task statuses; source-linked tasks remain automatic."""
+    if type(objective_id) is not int or not isinstance(task_updates, list):
+        return []
+    updates, skipped = {}, []
+    for update in task_updates:
+        if not isinstance(update, dict):
+            continue
+        task_id, status = update.get('task_id'), update.get('status')
+        if type(task_id) is not int or status not in STATUSES:
+            continue
+        task = conn.execute(
+            'SELECT * FROM objective_tasks WHERE id=? AND objective_id=?', (task_id, objective_id)
+        ).fetchone()
+        if not task:
+            continue
+        if any(task[column] is not None for _, column in KINDS.values()):
+            skipped.append(task_id)
+            continue
+        updates[task_id] = status
+    if updates:
+        conn.executemany('UPDATE objective_tasks SET status=? WHERE id=?',
+                         [(status, task_id) for task_id, status in updates.items()])
+        conn.execute('UPDATE objectives SET updated_at=?,version=version+1 WHERE id=?',
+                     (now(), objective_id))
+    return skipped
+
+
 def detail(conn, ident, sources=None):
     obj = get(conn, 'objectives', ident)
     if obj.get('deadline'):

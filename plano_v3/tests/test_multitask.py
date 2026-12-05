@@ -66,6 +66,40 @@ class MultiTaskObjectiveFlows(unittest.TestCase):
         self.assertEqual(tasks["desenhar"]["effective_seconds"], 120)
         self.assertEqual(finished["session_id"], detail["recent"][0]["id"])
 
+    def test_finish_updates_selected_independent_tasks_and_skips_automatic_links(self):
+        tasks = {task["task_key"]: task for task in self.objective["stages"][0]["tasks"]}
+        with patch("tracker.timer.now", return_value="2026-12-05T12:00:00+00:00"):
+            active = self.post("/timer", {
+                "title": "Estudo avulso", "operation_key": "finish-updates",
+                "objective_id": self.objective["id"], "objective_stage_key": "base",
+                "objective_task_keys": ["planejar", "desenhar", "lei_ohm"],
+            })
+        listed = self.client.get(
+            f"/api/objectives/{self.objective['id']}/session-tasks?timer_id={active['id']}"
+        )
+        self.assertEqual(listed.status_code, 200)
+        listed_tasks = {task["task_key"]: task for task in listed.json["tasks"]}
+        self.assertTrue(listed_tasks["lei_ohm"]["linked"])
+        self.assertFalse(listed_tasks["planejar"]["linked"])
+        with patch("tracker.timer.now", return_value="2026-12-05T12:02:00+00:00"):
+            self.post(f"/timer/{active['id']}/finish", {
+                "version": active["version"], "note": "",
+                "task_updates": [
+                    {"task_id": tasks["planejar"]["id"], "status": "completed"},
+                    {"task_id": tasks["desenhar"]["id"], "status": "in_progress"},
+                    {"task_id": tasks["lei_ohm"]["id"], "status": "completed"},
+                    {"task_id": tasks["validar"]["id"], "status": "completed"},
+                ],
+            })
+        detail = self.client.get(f"/api/objectives/{self.objective['id']}").json
+        current = {task["task_key"]: task for task in detail["stages"][0]["tasks"]}
+        self.assertEqual(current["planejar"]["status"], "completed")
+        self.assertEqual(current["desenhar"]["status"], "in_progress")
+        self.assertEqual(current["lei_ohm"]["status"], "in_progress")
+        self.assertEqual(current["validar"]["status"], "not_started")
+        self.assertEqual(detail["version"], self.objective["version"] + 1)
+        self.assertEqual(detail["effective_seconds"], 120)
+
     def test_manual_session_accepts_and_attributes_multiple_tasks(self):
         saved = self.post("/sessions/manual", {
             "operation_key": "manual-multi", "mode": "duration", "date": date.today().isoformat(),
