@@ -6,13 +6,26 @@ document.body.classList.add('objectives-page');
 const root = $('#objectives-app');
 const labels = {not_started:'Não iniciado', in_progress:'Em andamento', completed:'Concluído'};
 const kinds = {subject:'Disciplina', topic:'Conteúdo', project:'Projeto', step:'Etapa de projeto'};
-let current = null, objectives = [], busy = false, stageFilter = '', stateFilter = '', requestSequence = 0;
+let current = null, objectives = [], currentKind = 'all', busy = false, stageFilter = '', stateFilter = '', requestSequence = 0;
 const tasks = () => current?.stages.flatMap(s => s.tasks) || [];
 const progress = value => `<progress class="objective-progress" max="100" value="${value}" aria-label="${value}% concluído">${value}%</progress>`;
 const hours = value => value ? duration(value) : '0 h';
 const badge = t => `<span class="objective-status ${t.status}">${labels[t.status]}</span>`;
 const sourceLabel = s => `${kinds[s.kind]}: ${s.name}${s.parent ? ' · '+s.parent : ''}`;
 const sourceLink = s => s.url ? `<a href="${esc(s.url)}">↗ ${esc(sourceLabel(s))}</a>` : esc(sourceLabel(s));
+function deadlineStatus(o) {
+  if (o.plan_kind !== 'project' || !o.deadline) return '';
+  const days = Number(o.days_remaining);
+  const cls = days < 0 ? 'deadline-late' : days <= 7 ? 'deadline-soon' : 'deadline-ok';
+  const label = days < 0 ? `Atrasado ${Math.abs(days)} ${Math.abs(days) === 1 ? 'dia' : 'dias'}`
+    : days === 0 ? 'Prazo hoje' : `${days} ${days === 1 ? 'dia restante' : 'dias restantes'}`;
+  return `<span class="plan-deadline ${cls}">${esc(label)}</span>`;
+}
+function formattedDeadline(value) {
+  if (!value) return '';
+  const [year, month, day] = value.split('-');
+  return `${day}/${month}/${year}`;
+}
 
 function fail(error) {
   $('#objectives-error').textContent = error.message || String(error);
@@ -28,14 +41,21 @@ function navigate(view, id = current?.id, replace = false) {
   if (id) params.set('objective', id);
   if (view !== 'overview') params.set('view', view);
   if ($('#objectives-archived').checked) params.set('archived', '1');
+  if (currentKind !== 'all') params.set('kind', currentKind);
   history[replace ? 'replaceState' : 'pushState'](null, '', '/objectives'+(params.size?'?'+params:''));
   show(view);
 }
 function renderTree() {
   const total = objectives.reduce((count, objective) => count + 1 + (objective.children?.length || 0), 0);
   $('#objective-count').textContent = total;
+  $('#plan-kind-filter').querySelectorAll('[data-kind]').forEach(button => {
+    const active = button.dataset.kind === currentKind;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
   if (!objectives.length) {
-    $('#objective-tree').innerHTML = '<p class="muted">'+($('#objectives-archived').checked?'Nenhum objetivo arquivado.':'Seus caminhos aparecerão aqui.')+'</p>';
+    const noun = currentKind === 'project' ? 'projeto' : currentKind === 'objective' ? 'objetivo' : 'caminho';
+    $('#objective-tree').innerHTML = '<p class="muted">'+($('#objectives-archived').checked?'Nenhum item arquivado.':`Nenhum ${noun} nesta lista.`)+'</p>';
     return;
   }
   $('#objective-tree').innerHTML = objectives.map(o => {
@@ -46,7 +66,7 @@ function renderTree() {
       const selected = current?.id === child.id;
       return `<button class="objective-card objective-card-child" data-select="${child.id}" aria-pressed="${selected}">
         <span class="objective-card-body"><strong>${esc(child.title)}</strong>
-          <span class="objective-card-meta">${child.completed}/${child.task_count} afazeres · ${child.progress}%</span>${progress(child.progress)}</span>
+          <span class="objective-kind-label">${child.plan_kind==='project'?'Projeto':'Objetivo'}</span><span class="objective-card-meta">${child.completed}/${child.task_count} afazeres · ${child.progress}%</span>${deadlineStatus(child)}${progress(child.progress)}</span>
         <span class="objective-card-percent">${child.progress}%</span>
       </button>`;
     }).join('') : '';
@@ -56,7 +76,7 @@ function renderTree() {
       <summary class="objective-card objective-card-main ${isSelected?'is-selected':''}" data-select-main="${o.id}">
         <span class="objective-card-icon" aria-hidden="true">${icon(o.progress===100?'check':'target')}</span>
         <span class="objective-card-body"><strong>${esc(o.title)}</strong>
-          <span class="objective-card-meta">${o.completed}/${o.task_count} afazeres · ${hours(o.planned_minutes*60)} previstas</span>${progress(o.progress)}</span>
+          <span class="objective-kind-label">${o.plan_kind==='project'?'Projeto':'Objetivo'}</span><span class="objective-card-meta">${o.completed}/${o.task_count} afazeres · ${hours(o.planned_minutes*60)} previstas</span>${deadlineStatus(o)}${progress(o.progress)}</span>
         <span class="objective-card-percent">${o.progress}%</span>
       </summary>
       <div class="objective-children">${childrenHtml}${addButton}</div>
@@ -93,10 +113,11 @@ function renderSelected() {
   const progNote = (o.aggregate_task_count && o.aggregate_task_count !== o.task_count)
     ? `<small class="muted">${o.aggregate_completed} de ${o.aggregate_task_count} afazeres (incluindo subobjetivos)</small>`
     : '';
-  panel.innerHTML = `<p class="eyebrow">OBJETIVO SELECIONADO</p><h2 class="objective-selected-title">${esc(o.title)}</h2><p class="muted">${esc(o.description)}</p>
-    <div class="objective-progress-large"><p class="eyebrow">PROGRESSO DO OBJETIVO</p><div><strong>${prog}%</strong>${progress(prog)}</div>${progNote}</div>
+  panel.innerHTML = `<p class="eyebrow">${o.plan_kind==='project'?'PROJETO':'OBJETIVO'} SELECIONADO</p><h2 class="objective-selected-title">${esc(o.title)}</h2><p class="muted">${esc(o.description)}</p>
+    <div class="objective-progress-large"><p class="eyebrow">${o.plan_kind==='project'?'PROGRESSO DO PROJETO':'PROGRESSO DO OBJETIVO'}</p><div><strong>${prog}%</strong>${progress(prog)}</div>${progNote}</div>
     <div class="objective-metrics"><div><small>HORAS PREVISTAS</small><strong>${hours(o.planned_minutes*60)}</strong></div><div><small>HORAS REGISTRADAS</small><strong>${hours(o.effective_seconds)}</strong></div><div><small>PRÓXIMO AFAZER</small>${nextTask(o)}</div></div>
-    <button class="button primary" data-action="detail">Ver objetivo completo <span aria-hidden="true">→</span></button>
+    ${o.plan_kind==='project'&&o.deadline?`<div class="objective-deadline-summary"><div><small>PRAZO</small><strong>${esc(formattedDeadline(o.deadline))}</strong></div><div><small>SITUAÇÃO DO PRAZO</small>${deadlineStatus(o)}</div></div>`:''}
+    <button class="button primary" data-action="detail">Ver ${o.plan_kind==='project'?'projeto':'objetivo'} completo <span aria-hidden="true">→</span></button>
     <div class="objective-recent"><p class="eyebrow">${activity.length?'SEU AVANÇO NO CAMINHO':'POR ONDE COMEÇAR'}</p>${activity.length?activity.map(t=>`<div class="objective-recent-row"><span>${t.status==='completed'?'✓':'○'} &nbsp; ${esc(t.title)}</span>${t.needs_review?'<span class="objective-review-flag">Revisar</span>':badge(t)}</div>`).join(''):`<p class="muted">${esc(o.next_task?.description || 'Abra o objetivo para conferir as etapas e seus requisitos.')}</p>`}</div>${timeExplanation()}`;
 }
 function taskRow(t) {
@@ -169,7 +190,10 @@ function renderDetail(reset = false) {
     }).join('') || '<p class="muted">Nenhum afazer neste filtro.</p>'}</div>${linkedContentsSection(o)}${linkedProjectsSection(o)}${timeExplanation()}`;
 }
 async function loadList() {
-  objectives = await api('/objectives'+($('#objectives-archived').checked?'?archived=1':''));
+  const params = new URLSearchParams();
+  if ($('#objectives-archived').checked) params.set('archived','1');
+  if (currentKind !== 'all') params.set('kind',currentKind);
+  objectives = await api('/objectives'+(params.size?'?'+params:''));
 }
 async function select(id, view='overview', push=true) {
   const sequence = ++requestSequence;
@@ -281,18 +305,20 @@ function options() {
 }
 const editor = new ObjectiveEditor({
   show:()=>navigate('create'), fail,
-  saved:async value=>{current=value;$('#objectives-archived').checked=false;await loadList();renderTree();renderSelected();stageFilter='';stateFilter='';renderDetail(true);navigate('detail');toast('Objetivo salvo.');},
+  saved:async value=>{current=value;currentKind=value.plan_kind||'objective';$('#objectives-archived').checked=false;await loadList();renderTree();renderSelected();stageFilter='';stateFilter='';renderDetail(true);navigate('detail');toast(value.plan_kind==='project'?'Projeto salvo.':'Objetivo salvo.');},
 });
 root.addEventListener('click',async event=>{
-  const button=event.target.closest('[data-action],[data-select],[data-add-child]');
+  const button=event.target.closest('[data-action],[data-select],[data-add-child],[data-kind]');
   if(!button||busy)return;
   event.preventDefault();busy=true;
   $('#objectives-error').textContent='';
   try {
+    if(button.dataset.kind!==undefined){currentKind=button.dataset.kind;current=null;await home();return;}
     if(button.dataset.select){await select(Number(button.dataset.select));return;}
     if(button.dataset.addChild){await editor.start({parent_id:Number(button.dataset.addChild)});return;}
     const action=button.dataset.action;
     if(action==='new'||action==='new-main')await editor.start();
+    else if(action==='new-project')await editor.start({plan_kind:'project'});
     else if(action==='home')await home();
     else if(action==='detail'){await select(current.id,'detail');}
     else if(action==='jump')jump(Number(button.dataset.taskId));
@@ -319,6 +345,7 @@ root.addEventListener('change',async event=>{
 });
 async function route() {
   const q=new URLSearchParams(location.search),id=Number(q.get('objective'));
+  currentKind=['objective','project'].includes(q.get('kind'))?q.get('kind'):'all';
   $('#objectives-archived').checked=q.get('archived')==='1';
   if(q.get('view')==='create' && editor.hasDraft())await editor.resume(false);
   else if(id)await select(id,q.get('view')==='detail'?'detail':'overview',false);

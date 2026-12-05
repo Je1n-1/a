@@ -8,8 +8,8 @@ const normalize=text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLow
 
 export class ObjectiveEditor {
   constructor(callbacks) {
-    this.callbacks=callbacks;this.draft=null;this.editing=null;this.sources=[];this.operationKey=null;this.loading=false;this._parentId=null;
-    for(const id of ['objective-intention','objective-experience','objective-constraints','objective-json']) $('#'+id).addEventListener('input',()=>this.persist());
+    this.callbacks=callbacks;this.draft=null;this.editing=null;this.sources=[];this.operationKey=null;this.loading=false;this._parentId=null;this._planKind='objective';
+    for(const id of ['objective-intention','objective-experience','objective-constraints','objective-json','objective-deadline']) $('#'+id).addEventListener('input',()=>this.persist());
     $('#objective-file').addEventListener('change',e=>this.file(e.target.files[0]));
     const drop=$('#objective-drop');
     drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('dragging');});
@@ -24,13 +24,14 @@ export class ObjectiveEditor {
   stage(number){document.querySelectorAll('[data-flow]').forEach(el=>el.classList.toggle('active',Number(el.dataset.flow)<=number));}
   persist(){
     if(!this.operationKey)return;
-    const value={draft:this.draft,editing:this.editing,operationKey:this.operationKey,parentId:this._parentId,intention:$('#objective-intention').value,experience:$('#objective-experience').value,constraints:$('#objective-constraints').value,json:$('#objective-json').value,prompt:$('#objective-prompt').value};
+    const value={draft:this.draft,editing:this.editing,operationKey:this.operationKey,parentId:this._parentId,planKind:this._planKind,deadline:$('#objective-deadline').value,intention:$('#objective-intention').value,experience:$('#objective-experience').value,constraints:$('#objective-constraints').value,json:$('#objective-json').value,prompt:$('#objective-prompt').value};
     try{localStorage.setItem(STORAGE,JSON.stringify(value));}catch{$('#objective-save-note').textContent='O navegador não conseguiu guardar o rascunho. Mantenha esta aba aberta até salvar.';}
     this.resumeBanner();
   }
   layout() {
-    $('#objective-create-title').textContent=this.editing?'Revisar caminho':'Novo objetivo com IA';
-    $('#objective-confirm').textContent=this.editing?'✓ Salvar caminho':'✓ Adicionar objetivo';
+    $('#objective-create-title').innerHTML=this.editing?'Revisar caminho<span>.</span>':this._planKind==='project'?'Novo projeto com IA<span>.</span>':'Novo objetivo com IA<span>.</span>';
+    $('#objective-confirm').textContent=this.editing?'✓ Salvar caminho':this._planKind==='project'?'✓ Adicionar projeto':'✓ Adicionar objetivo';
+    $('#objective-deadline-field').hidden=this.editing||this._planKind!=='project';
     $('#objective-review-panel').hidden=!this.draft;
     $('#objective-ai-fields').hidden=false;
     $('#objective-prompt-panel').hidden=!$('#objective-prompt').value;
@@ -40,8 +41,8 @@ export class ObjectiveEditor {
   }
   async start(options = {}) {
     if(this.hasDraft()){await this.resume();toast('Seu rascunho foi recuperado.');return;}
-    await this.context();this.draft=null;this.editing=null;this._parentId=options.parent_id??null;this.operationKey=crypto.randomUUID();
-    for(const id of ['objective-intention','objective-experience','objective-constraints','objective-json','objective-prompt','objective-file'])$('#'+id).value='';
+    await this.context();this.draft=null;this.editing=null;this._parentId=options.parent_id??null;this._planKind=options.plan_kind==='project'?'project':'objective';this.operationKey=crypto.randomUUID();
+    for(const id of ['objective-intention','objective-experience','objective-constraints','objective-json','objective-prompt','objective-file','objective-deadline'])$('#'+id).value='';
     $('#objective-file-name').textContent='Até 1 MB · ainda não grava o objetivo';
     this.layout();this.callbacks.show();$('#objective-intention').focus();
   }
@@ -49,8 +50,9 @@ export class ObjectiveEditor {
     let saved;
     try{saved=JSON.parse(localStorage.getItem(STORAGE));}catch{throw new Error('O rascunho não pôde ser lido. Descarte-o para iniciar outra proposta.');}
     if(!saved||!saved.operationKey)throw new Error('Não há rascunho disponível.');
-    await this.context();this.draft=saved.draft;this.editing=saved.editing;this._parentId=saved.parentId??null;this.operationKey=saved.operationKey;
+    await this.context();this.draft=saved.draft;this.editing=saved.editing;this._parentId=saved.parentId??null;this._planKind=saved.planKind==='project'?'project':'objective';this.operationKey=saved.operationKey;
     for(const [id,key] of [['intention','intention'],['experience','experience'],['constraints','constraints'],['json','json'],['prompt','prompt']])$('#objective-'+id).value=saved[key]||'';
+    $('#objective-deadline').value=saved.deadline||'';
     this.layout();
     if(navigate)this.callbacks.show();
     else {$('#objectives-overview').hidden=true;$('#objective-detail').hidden=true;$('#objective-create').hidden=false;}
@@ -67,7 +69,7 @@ export class ObjectiveEditor {
     // Read the path and version from the same detail response before preparing edits.
     const fresh=await api('/objectives/'+current.id);
     if(fresh.archived_at)throw new Error('Restaure o objetivo antes de revisar.');
-    this.editing={id:fresh.id,version:fresh.version};this._parentId=null;this.operationKey=crypto.randomUUID();
+    this.editing={id:fresh.id,version:fresh.version};this._parentId=null;this._planKind=fresh.plan_kind==='project'?'project':'objective';this.operationKey=crypto.randomUUID();
     this.draft={schema_version:1,objective:{title:fresh.title,description:fresh.description,stages:fresh.stages.map(s=>({key:s.stage_key,title:s.title,description:s.description,tasks:s.tasks.map(t=>({key:t.task_key,title:t.title,description:t.description,planned_minutes:t.planned_minutes,requires:t.requires,source:t.source?{kind:t.source.kind,id:t.source.id}:null}))}))}};
     $('#objective-intention').value=fresh.title+'\n'+fresh.description;
     for(const id of ['objective-experience','objective-constraints','objective-json','objective-prompt','objective-file'])$('#'+id).value='';
@@ -193,7 +195,7 @@ export class ObjectiveEditor {
       $('#objective-confirm').disabled=true;
       try{
         const canonical=await send('/objectives/preview',{document:this.draft});
-        const saved=this.editing?await send(`/objectives/${this.editing.id}/path`,{version:this.editing.version,document:canonical},'PUT'):await send('/objectives',{operation_key:this.operationKey,document:canonical,...(this._parentId?{parent_id:this._parentId}:{})});
+        const saved=this.editing?await send(`/objectives/${this.editing.id}/path`,{version:this.editing.version,document:canonical},'PUT'):await send('/objectives',{operation_key:this.operationKey,document:canonical,plan_kind:this._planKind,...(this._planKind==='project'?{deadline:$('#objective-deadline').value||null}:{}),...(this._parentId?{parent_id:this._parentId}:{})});
         localStorage.removeItem(STORAGE);this.draft=null;this.operationKey=null;this.editing=null;this._parentId=null;
         await this.callbacks.saved(saved);
       }catch(e){$('#objective-draft-error').textContent=e.message;$('#objective-draft-error').scrollIntoView({block:'nearest'});}
