@@ -89,8 +89,12 @@ function renderSelected() {
     return;
   }
   const activity = tasks().filter(t => t.status !== 'not_started' || t.needs_review).slice(0,3);
+  const prog = o.aggregate_progress ?? o.progress;
+  const progNote = (o.aggregate_task_count && o.aggregate_task_count !== o.task_count)
+    ? `<small class="muted">${o.aggregate_completed} de ${o.aggregate_task_count} afazeres (incluindo subobjetivos)</small>`
+    : '';
   panel.innerHTML = `<p class="eyebrow">OBJETIVO SELECIONADO</p><h2 class="objective-selected-title">${esc(o.title)}</h2><p class="muted">${esc(o.description)}</p>
-    <div class="objective-progress-large"><p class="eyebrow">PROGRESSO DO OBJETIVO</p><div><strong>${o.progress}%</strong>${progress(o.progress)}</div></div>
+    <div class="objective-progress-large"><p class="eyebrow">PROGRESSO DO OBJETIVO</p><div><strong>${prog}%</strong>${progress(prog)}</div>${progNote}</div>
     <div class="objective-metrics"><div><small>HORAS PREVISTAS</small><strong>${hours(o.planned_minutes*60)}</strong></div><div><small>HORAS REGISTRADAS</small><strong>${hours(o.effective_seconds)}</strong></div><div><small>PRÓXIMO AFAZER</small>${nextTask(o)}</div></div>
     <button class="button primary" data-action="detail">Ver objetivo completo <span aria-hidden="true">→</span></button>
     <div class="objective-recent"><p class="eyebrow">${activity.length?'SEU AVANÇO NO CAMINHO':'POR ONDE COMEÇAR'}</p>${activity.length?activity.map(t=>`<div class="objective-recent-row"><span>${t.status==='completed'?'✓':'○'} &nbsp; ${esc(t.title)}</span>${t.needs_review?'<span class="objective-review-flag">Revisar</span>':badge(t)}</div>`).join(''):`<p class="muted">${esc(o.next_task?.description || 'Abra o objetivo para conferir as etapas e seus requisitos.')}</p>`}</div>${timeExplanation()}`;

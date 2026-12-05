@@ -462,6 +462,20 @@ def detail(conn, ident, sources=None):
     obj['blocked_count'] = sum(t['status'] != 'completed' and bool(t['pending_requires']) for t in tasks)
     obj['projects'] = linked_projects(conn, ident)
     obj['contents'] = linked_contents(conn, ident)
+    child_rows = conn.execute(
+        'SELECT id FROM objectives WHERE parent_id=? AND archived_at IS NULL', (ident,)
+    ).fetchall()
+    if child_rows and not obj.get('parent_id'):
+        child_details = [detail(conn, row['id'], sources) for row in child_rows]
+        total = obj['task_count'] + sum(child['task_count'] for child in child_details)
+        done = obj['completed'] + sum(child['completed'] for child in child_details)
+        obj['aggregate_progress'] = round(100 * done / total) if total else 0
+        obj['aggregate_task_count'] = total
+        obj['aggregate_completed'] = done
+    else:
+        obj['aggregate_progress'] = obj['progress']
+        obj['aggregate_task_count'] = obj['task_count']
+        obj['aggregate_completed'] = obj['completed']
     return obj
 
 

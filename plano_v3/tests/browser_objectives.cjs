@@ -186,12 +186,23 @@ const database=path.join(out,'test.db'),pause=ms=>new Promise(r=>setTimeout(r,ms
   await page.locator('#objective-detail').waitFor({state:'visible'});
   const childId=Number(new URL(page.url()).searchParams.get('objective'));
   assert.equal((await (await ctx.request.get(base+`/api/objectives/${childId}`)).json()).parent_id,treeParent.id);
+  const childState=await (await ctx.request.get(base+`/api/objectives/${childId}`)).json();
+  const childTask=childState.stages.flatMap(s=>s.tasks).find(t=>t.task_key==='montar');
+  const completedChild=await ctx.request.patch(base+`/api/objectives/${childId}/tasks/${childTask.id}`,{data:{version:childState.version,status:'completed'}});
+  assert(completedChild.ok(),await completedChild.text());
   await page.locator('[data-action="home"]:visible').click();
   const selectedParent=page.locator('.objective-tree-group').filter({hasText:'Desenvolver uma automação funcional'}).first();
   assert.equal(await selectedParent.locator('[data-add-child]').getAttribute('data-add-child'),String(treeParent.id));
   await selectedParent.locator(`.objective-card-child[data-select="${childId}"]`).waitFor();
   assert(await selectedParent.evaluate(el=>el.open));
   assert.equal(await selectedParent.locator(`.objective-card-child[data-select="${childId}"]`).getAttribute('aria-pressed'),'true');
+  await selectedParent.locator('summary[data-select-main]').click();
+  await page.waitForFunction(()=>document.querySelector('#objective-selected .objective-progress-large strong')?.textContent.trim()==='50%');
+  assert.match(await page.locator('#objective-selected .objective-progress-large').innerText(),/3 de 6 afazeres \(incluindo subobjetivos\)/);
+  await selectedParent.locator(`.objective-card-child[data-select="${childId}"]`).click();
+  await page.waitForFunction(()=>document.querySelector('#objective-selected .objective-progress-large strong')?.textContent.trim()==='100%');
+  assert.equal((await page.locator('#objective-selected .objective-progress-large strong').innerText()).trim(),'100%');
+  assert.equal(await page.locator('#objective-selected .objective-progress-large small').count(),0);
   for(const width of [1440,768,375,320]){
     await page.setViewportSize({width,height:1000});
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Objective tree overflows at '+width);

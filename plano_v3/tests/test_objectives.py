@@ -244,6 +244,34 @@ class ObjectiveFlows(unittest.TestCase):
             self.assertIsNone(conn.execute('SELECT parent_id FROM objectives WHERE id=?', (parent['id'],)).fetchone()[0])
             self.assertEqual(conn.execute('SELECT parent_id FROM objectives WHERE id=?', (child['id'],)).fetchone()[0], parent['id'])
 
+    def test_main_objective_aggregates_child_task_progress(self):
+        document = self.document()
+        for stage in document['objective']['stages']:
+            for task in stage['tasks']:
+                task['source'] = None
+        parent = self.post('/objectives', {
+            'document': document, 'operation_key': 'aggregate-parent'
+        })
+        child = self.post('/objectives', {
+            'document': document, 'operation_key': 'aggregate-child', 'parent_id': parent['id']
+        })
+        parent_task = self.task(parent, 'definir')
+        parent = self.patch(f'/objectives/{parent["id"]}/tasks/{parent_task["id"]}', {
+            'version': parent['version'], 'status': 'completed'
+        })
+        child_tasks = [self.task(child, key) for key in ('definir', 'circuitos')]
+        for index, task in enumerate(child_tasks):
+            child = self.patch(f'/objectives/{child["id"]}/tasks/{task["id"]}', {
+                'version': child['version'], 'status': 'completed'
+            })
+
+        parent_detail = self.client.get(f'/api/objectives/{parent["id"]}').json
+        child_detail = self.client.get(f'/api/objectives/{child["id"]}').json
+        self.assertEqual((parent_detail['progress'], parent_detail['aggregate_progress']), (33, 50))
+        self.assertEqual((parent_detail['aggregate_completed'], parent_detail['aggregate_task_count']), (3, 6))
+        self.assertEqual((child_detail['progress'], child_detail['aggregate_progress']), (67, 67))
+        self.assertEqual((child_detail['aggregate_completed'], child_detail['aggregate_task_count']), (2, 3))
+
     def test_linked_subjects_and_topics_persist_in_order_separate_from_tasks(self):
         obj = self.create()
         self.assertEqual(obj['contents'], [])
