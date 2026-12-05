@@ -42,13 +42,17 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   page.on('request',r=>{if(/^https?:/.test(r.url())&&!r.url().startsWith(base+'/'))external.push(r.url());});
   await page.exposeFunction('reportCsp',e=>violations.push(e));
   await page.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.reportCsp(e.violatedDirective)));
-  const routes=[['today','/','#start-button'],['subjects','/subjects?course='+courses[0].id,'.subjects-table'],['objectives','/objectives?objective='+goal.id,'[data-action="detail"]'],['projects','/projects','#objectives-overview'],['analytics','/analytics','#history-body tr']];
+  const routes=[['today','/','#start-button'],['subjects','/subjects?course='+courses[0].id,'.subjects-table'],['objectives','/objectives?objective='+goal.id,'[data-action="detail"]'],['projects','/projects','#objectives-overview'],['analytics','/analytics','#analytics-results']];
   const selected=['baseline','global','theme','final'].includes(phase)?routes:routes.filter(([name])=>name===phase);
   const frames=[],contrast=[];
   const get=async route=>(await context.request.get(base+'/api'+route)).json();
   for(const [name,url,ready] of selected){
    await page.goto(base+url);await page.locator(ready).first().waitFor();
-   if(name==='today')await page.waitForFunction(()=>!document.querySelector('#start-button').disabled);
+   if(name==='today'){
+    await page.waitForFunction(()=>document.querySelector('#today-subject')?.options.length>1);
+    await page.locator('#today-subject').selectOption(String(subjects[0].id));
+    await page.waitForFunction(()=>!document.querySelector('#start-button').disabled);
+   }
    if(name==='analytics')await page.waitForFunction(()=>document.querySelector('#analytics-results').getAttribute('aria-busy')==='false');
    if(phase!=='baseline'){
     assert.equal(await page.locator('.sidebar').count(),0);
@@ -86,6 +90,8 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    await page.setViewportSize({width:1440,height:1000});await page.goto(base+'/analytics');
    const ready=()=>page.waitForFunction(()=>document.querySelector('#analytics-results').getAttribute('aria-busy')==='false'&&!document.querySelector('#export-csv').disabled);
    await ready();
+   await page.locator('.analysis-disclosure:not(.analysis-filter-disclosure)').nth(0).locator(':scope > summary').click();
+   await page.locator('.analysis-disclosure:not(.analysis-filter-disclosure)').nth(1).locator(':scope > summary').click();
    const snapshot=await (await context.request.get(base+'/api/analytics'+new URL(page.url()).search)).json();
    const clock=s=>[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(n=>String(n).padStart(2,'0')).join(':');
    assert.equal(await page.locator('#metric-period').innerText(),clock(snapshot.summary.period.effective_seconds));
@@ -105,6 +111,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    await page.locator('.history-actions summary').first().click();
    await page.locator('[data-audit="'+id+'"]').click();await page.locator('.audit-entry').waitFor();
    assert.match(await page.locator('.audit-entry').innerText(),/Conferência da nova interface/);await page.keyboard.press('Escape');
+   await page.locator('.analysis-filter-disclosure > summary').click();
    await page.locator('#analytics-filters [name=activity]').selectOption('project');await ready();
    await page.locator('#analytics-filters [name=project_id]').selectOption(String(projects[0].id));
    await page.locator('#analytics-filters button[type=submit]').click();await ready();
@@ -112,11 +119,12 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    assert((await page.locator('#history-body').innerText()).includes('Bancada de automação'));
    const filterBefore=page.url();await page.locator('#theme-toggle').click();assert.equal(page.url(),filterBefore);
    await page.locator('#theme-toggle').click();await page.reload();await ready();
+   await page.locator('.analysis-disclosure:not(.analysis-filter-disclosure)').first().locator(':scope > summary').click();
    assert.equal(await page.locator('#analytics-filters [name=project_id]').inputValue(),String(projects[0].id));
    await page.locator('#breakdown').selectOption('step');assert.match(await page.locator('#subject-chart').innerText(),/Sem etapa/);
   }
   if(phase==='theme'||phase==='final'){
-   await page.goto(base+'/');await page.waitForFunction(()=>!document.querySelector('#start-button').disabled);
+   await page.goto(base+'/?subject='+subjects[0].id);await page.waitForFunction(()=>!document.querySelector('#start-button').disabled);
    assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
    await page.locator('#today-subject').selectOption('free');await page.locator('#free-title').fill('Rascunho preservado');
    const before=await (await context.request.get(base+'/api/timer')).json();
@@ -157,11 +165,14 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    await offlineStorage.locator('#theme-toggle').click();assert.equal(await offlineStorage.locator('html').getAttribute('data-theme'),'light');await isolated.close();
    // Real empty states after narrowing existing filters, then a recoverable server error.
    await page.goto(base+'/subjects');await page.locator('.subjects-table').waitFor();await page.locator('#subject-search').fill('nao-existe-123');assert.match(await page.locator('#subject-results').innerText(),/Nenhuma disciplina/);
-   await page.goto(base+'/projects');await page.waitForURL('**/objectives');assert.equal(await page.locator('h1').innerText(),'Plano.');
+   await page.goto(base+'/projects');await page.waitForURL('**/objectives');assert.equal(await page.getByRole('heading',{name:'Plano.',exact:true}).innerText(),'Plano.');
    await page.goto(base+'/analytics?start=2020-01-01&end=2020-01-02');await page.locator('#analysis-empty').waitFor({state:'visible'});
+   await page.locator('.analysis-filter-disclosure > summary').click();
    await page.route('**/api/analytics?*',r=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Indisponível para teste'})}));
    await page.locator('#reset-filters').click();await page.locator('#analytics-error').filter({hasText:'Indisponível para teste'}).waitFor();
-   assert(await page.locator('#analytics-filters').isVisible());await page.unroute('**/api/analytics?*');await page.locator('#reset-filters').click();await page.locator('#history-body tr').first().waitFor();
+   assert(await page.locator('#analytics-filters').isVisible());await page.unroute('**/api/analytics?*');await page.locator('#reset-filters').click();
+   await page.locator('.analysis-disclosure:not(.analysis-filter-disclosure)').last().locator(':scope > summary').click();
+   await page.locator('#history-body tr').first().waitFor();
   }
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.deepEqual(violations,[]);
   const result={passed:true,phase,out,frames,contrast,errors,external,violations};fs.writeFileSync(path.join(out,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));

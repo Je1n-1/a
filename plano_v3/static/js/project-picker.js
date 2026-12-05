@@ -1,6 +1,6 @@
 import {$,esc,api} from './api.js';
 export function projectPicker(root,{archived=false}={}){
-  root.innerHTML='<label>Projeto<select data-project required><option value="">Selecione um projeto</option></select></label><label>Etapa (opcional)<select data-step><option value="">Sem etapa informada</option></select></label><p class="field-help"><a href="/projects">Gerenciar projetos e etapas →</a></p><p data-project-error class="form-error" role="alert"></p>';
+  root.innerHTML='<label>Projeto<select data-project required><option value="">Selecione um projeto</option></select></label><label>Etapa (opcional)<select data-step><option value="">Sem etapa informada</option></select></label><p class="field-help"><a href="/objectives?kind=project">Gerenciar projetos no Plano →</a></p><p data-project-error class="form-error" role="alert"></p>';
   const project=$('[data-project]',root),step=$('[data-step]',root),error=$('[data-project-error]',root);
   let sequence=0,catalogSequence=0,loading=false,failed=false;
   async function steps(selected=''){

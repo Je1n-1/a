@@ -29,6 +29,7 @@ const database=path.join(out,'test.db'),wait=ms=>new Promise(resolve=>setTimeout
 
     await page.goto(base+'/objectives');
     await page.locator('#objective-tree .objective-card-main').first().waitFor();
+    assert.equal(await page.locator('a[href^="/projects"]:visible').count(),0);
     await page.locator('[data-kind="project"]').click();
     await page.locator('#objective-tree .objective-card-main').filter({hasText:'Projeto cadastrado'}).waitFor();
     await page.waitForFunction(()=>document.querySelectorAll('#objective-tree .objective-card-main').length===1);
@@ -68,6 +69,14 @@ const database=path.join(out,'test.db'),wait=ms=>new Promise(resolve=>setTimeout
     assert.equal(new URL(page.url()).searchParams.get('kind'),'project');
     const saved=await (await context.request.get(base+'/api/objectives?kind=project')).json();
     assert(saved.some(item=>item.title==='Automação de teste'&&item.plan_kind==='project'&&item.deadline==='2099-12-31'));
+    await post('/projects',{name:'Registro legado do relógio'});
+    await page.goto(base+'/');
+    await page.locator('#start-button').waitFor();
+    await page.locator('#activity-kind').selectOption('project');
+    const manageLink=page.locator('#project-choice a');
+    await manageLink.waitFor();
+    assert.equal(await manageLink.getAttribute('href'),'/objectives?kind=project');
+    assert.equal(await page.locator('a[href^="/projects"]:visible').count(),0);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({passed:true,filters:true,projectCreation:true,deadline:true,out}));
   }finally{

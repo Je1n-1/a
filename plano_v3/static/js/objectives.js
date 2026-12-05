@@ -139,7 +139,9 @@ function linkedProjectsSection(o) {
     const pct = count ? Math.round(100 * completed / count) : 0;
     const statusText = p.deleted_at ? 'Na lixeira' : p.archived_at ? 'Arquivado' : labels[p.status] || p.status;
     const statusClass = p.deleted_at || p.archived_at ? 'inactive' : p.status;
-    const url = p.archived_at || p.deleted_at ? `/projects?archived=1&project=${p.id}` : `/projects?project=${p.id}`;
+    const url = p.plan_objective_id
+      ? `/objectives?${p.plan_archived_at?'archived=1&':''}${p.plan_objective_kind==='project'?'kind=project&':''}objective=${p.plan_objective_id}&view=detail`
+      : '/objectives?kind=project';
     return `<article class="objective-linked-project">
       <div class="objective-linked-project-heading"><div><h3>${esc(p.name)}</h3><span class="objective-project-status ${statusClass}">${esc(statusText)}</span></div>
         <a class="text-button" href="${url}">Abrir projeto ↗</a></div>

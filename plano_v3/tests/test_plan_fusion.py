@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 from app import create_app
 from migrations.migrate_projects_to_objectives import migrate
-from tracker import db
+from tracker import db, objectives
 
 
 class MigrateProjectsToObjectives(unittest.TestCase):
@@ -110,6 +110,11 @@ class MigrateProjectsToObjectives(unittest.TestCase):
             ).fetchone()
             self.assertEqual((standalone['plan_kind'], standalone['title'], standalone['archived_at']),
                              ('project', archived['name'], conn.execute('SELECT archived_at FROM projects WHERE id=?', (archived['id'],)).fetchone()[0]))
+            sources = {(item['kind'], item['id']): item for item in objectives.catalog(conn)}
+            self.assertEqual(sources['step', first['id']]['url'],
+                             f'/objectives?objective={goal["id"]}&view=detail')
+            self.assertEqual(sources['project', archived['id']]['url'],
+                             f'/objectives?archived=1&kind=project&objective={standalone["id"]}&view=detail')
             self.assertEqual(conn.execute(
                 'SELECT COUNT(*) FROM objective_projects WHERE objective_id=? AND project_id=?',
                 (goal['id'], active['id']),

@@ -161,7 +161,7 @@ class ObjectiveFlows(unittest.TestCase):
         refs = {(r['kind'], r['id']): r for r in rows}
         self.assertEqual(refs['subject', self.subject]['url'], f'/subjects?course={self.course}&subject={self.subject}')
         self.assertEqual(refs['topic', self.topic]['url'], f'/subjects?course={self.course}&subject={self.subject}&topic={self.topic}')
-        self.assertEqual(refs['step', self.step]['url'], f'/projects?project={self.project}#step-{self.step}')
+        self.assertEqual(refs['step', self.step]['url'], '/objectives?kind=project')
         self.assertEqual(refs['topic', self.topic]['course'], 'Curso')
 
     def test_direct_project_links_show_metrics_without_changing_objective_progress(self):

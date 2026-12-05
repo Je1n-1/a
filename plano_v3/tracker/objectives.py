@@ -30,10 +30,17 @@ def catalog(conn):
                 if kind == 'topic':
                     url += f"&topic={row['id']}"
             else:
-                url = f"/projects?project={row['id'] if kind == 'project' else row['project_id']}"
-                if kind == 'step':
-                    url += f"#step-{row['id']}"
-            if row.get('archived_at') or row.get('parent_archived'):
+                project_id = row['id'] if kind == 'project' else row['project_id']
+                plan = conn.execute(
+                    'SELECT id,plan_kind,archived_at FROM objectives WHERE project_ref=?', (project_id,)
+                ).fetchone()
+                if plan:
+                    archived_param = 'archived=1&' if plan['archived_at'] else ''
+                    kind_param = 'kind=project&' if plan['plan_kind'] == 'project' else ''
+                    url = f"/objectives?{archived_param}{kind_param}objective={plan['id']}&view=detail"
+                else:
+                    url = '/objectives?kind=project'
+            if kind in ('subject', 'topic') and (row.get('archived_at') or row.get('parent_archived')):
                 url = url.replace('?', '?archived=1&', 1)
             result.append({'kind': kind, 'id': row['id'], 'name': row['name'], 'parent': row['parent'],
                            'course': row.get('course', ''), 'url': url,
@@ -52,11 +59,14 @@ def linked_projects(conn, objective_id):
     get(conn, 'objectives', objective_id)
     rows = conn.execute("""
         SELECT p.id,p.name,p.status,p.archived_at,p.deleted_at,
+               plan.id plan_objective_id,plan.plan_kind plan_objective_kind,
+               plan.archived_at plan_archived_at,
                COALESCE(t.total,0) step_count,COALESCE(t.done,0) completed_steps,
                COALESCE(x.seconds,0) effective_seconds,COALESCE(x.total,0) session_count,
                op.position
         FROM objective_projects op
         JOIN projects p ON p.id=op.project_id
+        LEFT JOIN objectives plan ON plan.project_ref=p.id
         LEFT JOIN (SELECT project_id,COUNT(*) total,SUM(completed) done
                    FROM project_steps GROUP BY project_id) t ON t.project_id=p.id
         LEFT JOIN (SELECT project_id,COUNT(*) total,SUM(effective_seconds) seconds
