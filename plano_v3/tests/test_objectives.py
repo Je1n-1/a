@@ -244,6 +244,51 @@ class ObjectiveFlows(unittest.TestCase):
             self.assertIsNone(conn.execute('SELECT parent_id FROM objectives WHERE id=?', (parent['id'],)).fetchone()[0])
             self.assertEqual(conn.execute('SELECT parent_id FROM objectives WHERE id=?', (child['id'],)).fetchone()[0], parent['id'])
 
+    def test_linked_subjects_and_topics_persist_in_order_separate_from_tasks(self):
+        obj = self.create()
+        self.assertEqual(obj['contents'], [])
+        self.assertEqual(obj['projects'], [])
+        before = (obj['progress'], obj['effective_seconds'], obj['task_count'])
+        response = self.client.put(f'/api/objectives/{obj["id"]}/contents', json={
+            'items': [{'kind': 'subject', 'id': self.subject}, {'kind': 'topic', 'id': self.topic}],
+            'version': obj['version'],
+        })
+        self.assertEqual(response.status_code, 200, response.json)
+        updated = response.json
+        self.assertEqual((updated['progress'], updated['effective_seconds'], updated['task_count']), before)
+        self.assertEqual([item['kind'] for item in updated['contents']], ['subject', 'topic'])
+        self.assertEqual([item['source_id'] for item in updated['contents']], [self.subject, self.topic])
+        self.assertEqual(updated['contents'][0]['url'], f'/subjects?course={self.course}&subject={self.subject}')
+        self.assertEqual(updated['contents'][1]['url'], f'/subjects?course={self.course}&subject={self.subject}&topic={self.topic}')
+        self.assertEqual(updated['contents'][0]['parent'], 'Curso')
+        self.assertEqual(self.client.get(f'/api/objectives/{obj["id"]}/contents').json['contents'], updated['contents'])
+        self.assertEqual(self.client.get(f'/api/objectives/{obj["id"]}').json['contents'], updated['contents'])
+
+    def test_invalid_content_links_are_atomic_and_archived_objectives_are_read_only(self):
+        obj = self.create()
+        obj = self.client.put(f'/api/objectives/{obj["id"]}/contents', json={
+            'items': [{'kind': 'subject', 'id': self.subject}], 'version': obj['version']}).json
+        previous = obj['contents']
+        invalid = [
+            [{'kind': 'subject', 'id': self.subject}, {'kind': 'subject', 'id': self.subject}],
+            [{'kind': 'topic', 'id': 987654}],
+            [{'kind': 'unknown', 'id': self.subject}],
+            [{'kind': 'topic', 'id': True}],
+            ['invalid'],
+        ]
+        for items in invalid:
+            response = self.client.put(f'/api/objectives/{obj["id"]}/contents', json={
+                'items': items, 'version': obj['version']})
+            self.assertEqual(response.status_code, 400, response.json)
+            latest = self.client.get(f'/api/objectives/{obj["id"]}').json
+            self.assertEqual(latest['contents'], previous)
+            self.assertEqual(latest['version'], obj['version'])
+        self.assertEqual(self.client.put(f'/api/objectives/{obj["id"]}/contents', json={
+            'items': [], 'version': 1}).status_code, 409)
+        obj = self.patch(f'/objectives/{obj["id"]}', {'version': obj['version'], 'archived': True})
+        self.assertEqual(self.client.put(f'/api/objectives/{obj["id"]}/contents', json={
+            'items': [], 'version': obj['version']}).status_code, 409)
+
 
 if __name__ == '__main__':
     unittest.main()

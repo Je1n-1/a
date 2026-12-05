@@ -50,6 +50,21 @@ def set_projects(conn, ident):
     )
 
 
+@api.get('/<int:ident>/contents')
+@endpoint()
+def get_contents(conn, ident):
+    return {'contents': objectives.linked_contents(conn, ident)}
+
+
+@api.put('/<int:ident>/contents')
+@endpoint(True)
+def set_contents(conn, ident):
+    data = body()
+    return objectives.set_linked_contents(
+        conn, ident, data.get('items', []), data.get('version')
+    )
+
+
 @api.get('/<int:ident>/document')
 @endpoint()
 def document(conn, ident):

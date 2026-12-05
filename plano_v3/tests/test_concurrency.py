@@ -146,7 +146,7 @@ class Concurrency(unittest.TestCase):
         with db.transaction(legacy) as conn:
             conn.execute("INSERT INTO courses(name,created_at) VALUES ('Existing','2026-10-15')")
         result=upgrade(legacy,Path(self.folder.name)/'backups')
-        self.assertEqual(result['applied'],['0008_catalog_concurrency', '0009_objectives', '0010_study_routes', '0011_project_trash', '0012_objective_project_link', '0013_objective_hierarchy'])
+        self.assertEqual(result['applied'],['0008_catalog_concurrency', '0009_objectives', '0010_study_routes', '0011_project_trash', '0012_objective_project_link', '0013_objective_hierarchy', '0014_objective_content_links'])
         self.assertTrue(result['existing_rows_preserved'])
         with db.read_transaction(legacy) as conn:
             row=conn.execute('SELECT name,version FROM courses').fetchone()

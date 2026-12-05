@@ -104,6 +104,86 @@ def set_linked_projects(conn, ident, project_ids, obj_version):
     return detail(conn, ident)
 
 
+def linked_contents(conn, objective_id):
+    """Return linked disciplines/topics as knowledge references for an objective."""
+    get(conn, 'objectives', objective_id)
+    rows = conn.execute("""
+        SELECT ocl.id,ocl.kind,ocl.position,
+               s.id subject_id,s.name subject_name,s.academic_status subject_status,s.course_id subject_course_id,
+               t.id topic_id,t.name topic_name,t.completed topic_completed,
+               ts.id topic_subject_id,ts.course_id topic_course_id,c.name course_name
+        FROM objective_content_links ocl
+        LEFT JOIN subjects s ON s.id=ocl.subject_id
+        LEFT JOIN topics t ON t.id=ocl.topic_id
+        LEFT JOIN subjects ts ON ts.id=t.subject_id
+        LEFT JOIN courses c ON c.id=COALESCE(s.course_id,ts.course_id)
+        WHERE ocl.objective_id=?
+        ORDER BY ocl.position,ocl.id
+    """, (objective_id,))
+    result = []
+    for row in rows:
+        row = dict(row)
+        if row['kind'] == 'subject':
+            subject_id = row['subject_id']
+            course_id = row['subject_course_id']
+            result.append({
+                'id': row['id'], 'kind': 'subject', 'subject_id': subject_id,
+                'topic_id': None, 'source_id': subject_id,
+                'name': row['subject_name'], 'parent': row['course_name'],
+                'status': row['subject_status'],
+                'url': f"/subjects?course={course_id}&subject={subject_id}",
+            })
+        else:
+            topic_id = row['topic_id']
+            subject_id = row['topic_subject_id']
+            course_id = row['topic_course_id']
+            result.append({
+                'id': row['id'], 'kind': 'topic', 'subject_id': subject_id,
+                'topic_id': topic_id, 'source_id': topic_id,
+                'name': row['topic_name'], 'parent': row['course_name'],
+                'status': 'completed' if row['topic_completed'] else 'in_progress',
+                'url': f"/subjects?course={course_id}&subject={subject_id}&topic={topic_id}",
+            })
+    return result
+
+
+def set_linked_contents(conn, objective_id, items, obj_version):
+    """Replace an objective's linked subject/topic knowledge references."""
+    obj = get(conn, 'objectives', objective_id)
+    _check_version(obj, {'version': obj_version})
+    if obj['archived_at']:
+        raise DomainError('Restaure o objetivo antes de alterar conteúdos vinculados.', 409)
+    if not isinstance(items, list):
+        raise DomainError('Envie uma lista de vínculos.')
+
+    validated, seen = [], set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise DomainError('Cada vínculo deve ter tipo e ID.')
+        kind, ref_id = item.get('kind'), item.get('id')
+        if kind not in ('subject', 'topic') or type(ref_id) is not int:
+            raise DomainError('Vínculo inválido.')
+        key_tuple = (kind, ref_id)
+        if key_tuple in seen:
+            raise DomainError('Vínculo duplicado.')
+        seen.add(key_tuple)
+        table = 'subjects' if kind == 'subject' else 'topics'
+        if not conn.execute(f'SELECT 1 FROM {table} WHERE id=?', (ref_id,)).fetchone():
+            label = 'Disciplina' if kind == 'subject' else 'Tópico'
+            raise DomainError(f'{label} {ref_id} não encontrado.')
+        validated.append((kind, ref_id))
+
+    conn.execute('DELETE FROM objective_content_links WHERE objective_id=?', (objective_id,))
+    for position, (kind, ref_id) in enumerate(validated):
+        column = 'subject_id' if kind == 'subject' else 'topic_id'
+        conn.execute(
+            f'INSERT INTO objective_content_links(objective_id,kind,{column},position) VALUES (?,?,?,?)',
+            (objective_id, kind, ref_id, position)
+        )
+    conn.execute('UPDATE objectives SET updated_at=?,version=version+1 WHERE id=?', (now(), objective_id))
+    return detail(conn, objective_id)
+
+
 def key(value, label):
     if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,60}', value):
         raise DomainError(label + ': use uma chave única com letras, números, hífen ou sublinhado.')
@@ -381,6 +461,7 @@ def detail(conn, ident, sources=None):
                         or next(iter(available), None))
     obj['blocked_count'] = sum(t['status'] != 'completed' and bool(t['pending_requires']) for t in tasks)
     obj['projects'] = linked_projects(conn, ident)
+    obj['contents'] = linked_contents(conn, ident)
     return obj
 
 
