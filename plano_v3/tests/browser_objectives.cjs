@@ -66,6 +66,18 @@ const database=path.join(out,'test.db'),pause=ms=>new Promise(r=>setTimeout(r,ms
   await page.locator('.objective-linked-project').filter({hasText:'Protótipo de automação'}).waitFor();
   assert.match(await page.locator('.objective-linked-project').innerText(),/10 min registrados/);
   assert.equal((await page.locator('.objective-summary').innerText()).match(/25 min/)?.[0],objectiveHoursBefore?.[0]);
+  const progressBeforeContents=await page.locator('.objective-summary').innerText();
+  await page.locator('[data-action="manage-contents"]').click();
+  await page.locator(`#common-dialog input[name="subject_${subject.id}"]`).check();
+  await page.locator(`#common-dialog input[name="topic_${topic.id}"]`).check();
+  const contentsRequest=page.waitForRequest(req=>req.url().endsWith(`/api/objectives/${goalId}/contents`)&&req.method()==='PUT');
+  await page.locator('#common-dialog button[type=submit]').click();
+  const contentsBody=JSON.parse((await contentsRequest).postData());
+  assert.deepEqual(contentsBody.items,[{kind:'subject',id:subject.id},{kind:'topic',id:topic.id}]);
+  await page.locator('#common-dialog').waitFor({state:'hidden'});
+  await page.locator('.objective-content-row').filter({hasText:'Circuitos elétricos'}).waitFor();
+  await page.locator('.objective-content-row').filter({hasText:'Sensores'}).waitFor();
+  assert.equal(await page.locator('.objective-summary').innerText(),progressBeforeContents);
   const archiveProject=await ctx.request.patch(base+`/api/projects/${project.id}`,{data:{version:1,archived:true}});
   assert(archiveProject.ok(),await archiveProject.text());
   await page.reload();
@@ -145,6 +157,8 @@ const database=path.join(out,'test.db'),pause=ms=>new Promise(r=>setTimeout(r,ms
   await page.locator('#objective-detail').waitFor({state:'visible'});
   assert.match(await page.locator('#objective-detail .eyebrow').innerText(),/ARQUIVADO/);
   assert.match(await page.locator('#objective-detail h1').innerText(),/caminho revisado/);
+  assert.equal(await page.locator('#objective-detail [data-action="manage-contents"]').count(),0);
+  assert.equal(await page.locator('#objective-detail [data-action="manage-projects"]').count(),0);
   await page.locator('[data-action="options"]').click();
   await page.locator('#common-dialog button[type=submit]').click();
   await page.locator('#objectives-overview').waitFor({state:'visible'});

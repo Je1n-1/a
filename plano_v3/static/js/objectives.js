@@ -130,6 +130,23 @@ function linkedProjectsSection(o) {
     <p class="field-help">O tempo vem das sessões do relógio. Ele é informativo e não altera o progresso do objetivo.</p>
   </section>`;
 }
+function linkedContentsSection(o) {
+  const contents = o.contents || [];
+  const rows = contents.map(item => {
+    const kind = item.kind === 'subject' ? 'Disciplina' : 'Tópico';
+    const status = labels[item.status] || item.status || '';
+    return `<article class="objective-content-row">
+      <span class="objective-content-kind">${kind}</span>
+      <div class="objective-content-name"><a href="${esc(item.url)}">${esc(item.name)}</a><small>${esc(item.parent || '')}</small></div>
+      ${status ? `<span class="objective-content-status ${esc(item.status)}">${esc(status)}</span>` : ''}
+    </article>`;
+  }).join('');
+  return `<section class="objective-linked-contents" aria-labelledby="objective-contents-title">
+    <div class="section-heading"><div><h2 id="objective-contents-title">Conhecimentos necessários</h2><p class="muted">Disciplinas e tópicos relevantes para este objetivo.</p></div>
+      ${!o.archived_at ? '<button class="button secondary small" data-action="manage-contents">Gerenciar</button>' : ''}</div>
+    <div class="objective-content-list">${rows || '<p class="muted objective-content-empty">Nenhum conhecimento vinculado.</p>'}</div>
+  </section>`;
+}
 function renderDetail(reset = false) {
   const o = current, panel = $('#objective-detail');
   if (!o) return;
@@ -145,7 +162,7 @@ function renderDetail(reset = false) {
       if (!filtered.length) return '';
       const isOpen = stageFilter||stateFilter||(fresh?s.completed<s.tasks.length||s.tasks.some(t=>t.needs_review):opened.has(String(s.id)));
       return `<details class="objective-stage" data-stage="${s.id}" ${isOpen?'open':''}><summary><span class="objective-stage-number ${s.completed===s.tasks.length?'done':''}">${s.completed===s.tasks.length?'✓':s.position+1}</span><div><h3>${s.position+1}. ${esc(s.title)}</h3><p>${esc(s.description)}</p></div><small><b>${s.completed} de ${s.tasks.length} afazeres</b><span>${hours(s.effective_seconds)} / ${hours(s.planned_minutes*60)}</span></small></summary><div class="objective-task-list">${filtered.map(taskRow).join('')}</div></details>`;
-    }).join('') || '<p class="muted">Nenhum afazer neste filtro.</p>'}</div>${linkedProjectsSection(o)}${timeExplanation()}`;
+    }).join('') || '<p class="muted">Nenhum afazer neste filtro.</p>'}</div>${linkedContentsSection(o)}${linkedProjectsSection(o)}${timeExplanation()}`;
 }
 async function loadList() {
   objectives = await api('/objectives'+($('#objectives-archived').checked?'?archived=1':''));
@@ -223,6 +240,35 @@ async function openManageProjects() {
     toast('Projetos atualizados.');
   });
 }
+async function openManageContents() {
+  const obj = current;
+  let sources;
+  try { sources = (await api('/objectives/context')).sources; }
+  catch (error) { toast(error.message); return; }
+  const subjects = sources.filter(source => source.kind === 'subject');
+  const topics = sources.filter(source => source.kind === 'topic');
+  const linked = new Set((obj.contents || []).map(item => `${item.kind}:${item.source_id ?? (item.kind === 'subject' ? item.subject_id : item.topic_id)}`));
+  const options = (items, kind) => items.map(item => {
+    const key = `${kind}:${item.id}`;
+    const selected = linked.has(key);
+    return `<label class="objective-content-option"><input type="checkbox" name="${kind}_${item.id}" value="${item.id}" ${selected?'checked':''}>
+      <span><strong>${esc(item.name)}</strong><small>${esc(item.parent || '')}${item.course?' · '+esc(item.course):''}</small></span>
+      <small>${esc(labels[item.status] || item.status || '')}</small></label>`;
+  }).join('');
+  const content = `<p class="field-help">Marque as disciplinas e os tópicos que serão necessários para este objetivo. Eles não criam afazeres nem alteram o progresso.</p>
+    <div class="objective-content-picker">
+      <section class="objective-content-group"><h3>Disciplinas</h3>${options(subjects,'subject') || '<p class="muted">Nenhuma disciplina cadastrada.</p>'}</section>
+      <section class="objective-content-group"><h3>Tópicos</h3>${options(topics,'topic') || '<p class="muted">Nenhum tópico cadastrado.</p>'}</section>
+    </div>`;
+  dialog('Conhecimentos necessários', content, async values => {
+    const items = [
+      ...subjects.filter(item => values[`subject_${item.id}`] === 'on' || values[`subject_${item.id}`] === String(item.id)).map(item => ({kind:'subject',id:item.id})),
+      ...topics.filter(item => values[`topic_${item.id}`] === 'on' || values[`topic_${item.id}`] === String(item.id)).map(item => ({kind:'topic',id:item.id})),
+    ];
+    await refresh(await send(`/objectives/${obj.id}/contents`, {items,version:obj.version}, 'PUT'));
+    toast('Conhecimentos atualizados.');
+  });
+}
 function options() {
   const id=current.id, version=current.version, archived=!current.archived_at;
   dialog(archived?'Arquivar objetivo':'Restaurar objetivo',`<p>${archived?'O caminho sai da lista principal. Os afazeres e seus vínculos permanecem guardados.':'O caminho voltará à lista principal.'}</p>`,async()=>{
@@ -249,6 +295,7 @@ root.addEventListener('click',async event=>{
     else if(action==='expand')$('#objective-detail').querySelectorAll('details[data-stage]').forEach(el=>el.open=true);
     else if(action==='metadata')editMetadata();
     else if(action==='manage-projects')await openManageProjects();
+    else if(action==='manage-contents')await openManageContents();
     else if(action==='options')options();
     else if(action==='task')editTask(tasks().find(t=>t.id===Number(button.dataset.taskId)));
     else if(action==='revise')await editor.revise(current);
