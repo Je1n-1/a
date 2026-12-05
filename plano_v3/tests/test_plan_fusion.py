@@ -166,6 +166,13 @@ class MigrateProjectsToObjectives(unittest.TestCase):
         unchanged = self.client.get(f'/api/objectives/{project["id"]}').json
         self.assertIsNone(unchanged['deadline'])
 
+    def test_legacy_projects_page_redirects_and_project_api_stays_available(self):
+        project = self.post('/projects', {'name': 'Projeto do relógio'})
+        response = self.client.get(f'/projects?project={project["id"]}', follow_redirects=False)
+        self.assertEqual(response.status_code, 301)
+        self.assertEqual(response.headers['Location'], '/objectives')
+        self.assertIn(project['id'], [item['id'] for item in self.client.get('/api/projects').json])
+
 
 if __name__ == '__main__':
     unittest.main()

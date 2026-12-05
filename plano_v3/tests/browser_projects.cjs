@@ -1,111 +1,62 @@
+// Phase 3: the legacy page redirects while project APIs remain available.
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
+const os=require('node:os');
 const path=require('node:path');
+const net=require('node:net');
+const {spawn,spawnSync}=require('node:child_process');
 const {chromium}=require('C:/Users/jeanm/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const base='http://127.0.0.1:5058';
-const out=path.join(process.env.LOCALAPPDATA,'PlanoV3/verification/projects-20261016');
+
+const root=path.resolve(__dirname,'..');
+const out=fsPath=>path.join(os.tmpdir(),fsPath);
+const testDir=require('node:fs').mkdtempSync(out('plano-project-redirect-'));
+const database=path.join(testDir,'test.db');
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+
 (async()=>{
-  const browser=await chromium.launch({channel:'msedge',headless:true});
-  const context=await browser.newContext({viewport:{width:1440,height:1000}});
-  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  const request=async(method,p,data)=>{const r=await context.request[method](base+'/api'+p,{data});assert.equal(r.status(),200,await r.text());return r.json();};
-  const get=p=>request('get',p),post=(p,d)=>request('post',p,d);
-  assert.match((await get('/diagnostics')).path,/verification.*projects-20261016/);
-  const modal=page.locator('#common-dialog');
-  try {
-    const course=await post('/courses',{name:'Eletrotécnica QA '+Date.now()});
-    const subject=await post('/subjects',{course_id:course.id,name:'Instalações',academic_status:'in_progress'});
-    let timer=await get('/timer');if(timer)await post(`/timer/${timer.id}/cancel`,{version:timer.version});
-    await page.goto(base+'/projects');
-    await page.locator('#new-project').click();
-    await modal.locator('[name=name]').fill('Site solicitado pelo professor');
-    await modal.locator('[name=objective]').fill('Apresentar os cálculos de uma instalação elétrica.');
-    await modal.locator('[name=course_id]').selectOption(String(course.id));
-    await modal.locator('[name=status]').selectOption('in_progress');
-    await modal.locator('button[type=submit]').click();
-    await modal.waitFor({state:'hidden'});
-    await page.locator('[data-add-step]').click();
-    await modal.locator('[name=name]').fill('Montar a tela inicial');
-    await modal.locator('button[type=submit]').click();await modal.waitFor({state:'hidden'});
-    await page.locator('[data-add-step]').click();
-    await modal.locator('[name=name]').fill('Testar os cálculos');
-    await modal.locator('button[type=submit]').click();await modal.waitFor({state:'hidden'});
-    const projectId=Number(new URL(page.url()).searchParams.get('project'));
-    let project=await get('/projects/'+projectId);
-    assert.equal(project.steps.length,2);
-    const first=project.steps[0],second=project.steps[1];
-    await page.locator('[data-complete-step]').first().check();
-    await page.locator('#project-detail .project-progress').filter({hasText:'1 de 2'}).waitFor();
-    await page.locator('.project-step a').first().click();
-    await page.waitForFunction(id=>document.querySelector('[data-step]')?.value===id,String(first.id));
-    assert.equal(await page.locator('#activity-kind').inputValue(),'project');
-    assert.equal(await get('/timer'),null);
-    await page.locator('#start-button').click();
-    await page.locator('[data-action=pause]').waitFor();
-    await page.waitForTimeout(1300);
-    await page.locator('[data-action=pause]').click();
-    await page.locator('[data-action=resume]').waitFor();
-    await page.locator('[data-action=break-plan]').click();
-    await modal.locator('[name=minutes]').fill('1');await modal.locator('button[type=submit]').click();
-    await modal.waitFor({state:'hidden'});await page.locator('.break-countdown').waitFor();
-    await page.waitForTimeout(1200);
-    await page.locator('[data-action=resume]').click();
-    await page.locator('[data-action=finish]').click();
-    await modal.locator('[name=note]').fill('Montei o menu e o formulário. Falta validar os campos.');
-    await modal.locator('button[type=submit]').click();await modal.waitFor({state:'hidden'});
-    await page.locator('#recent .recent-item').first().waitFor();
-    const session=(await get('/sessions/recent'))[0];
-    assert.equal(session.project_id,projectId);assert.equal(session.step_id,first.id);assert.ok(session.rest_seconds>=1);
-    assert.match(await page.locator('#recent .repeat-study').first().getAttribute('href'),new RegExp('project='+projectId));
-    await page.goto(base+'/projects?project='+projectId);
-    await page.locator('.project-record').filter({hasText:'Montei o menu'}).waitFor();
-    await page.locator('[data-manual]').click();
-    await modal.locator('[data-step] option[value="'+second.id+'"]').waitFor({state:'attached'});
-    await modal.locator('[data-step]').selectOption(String(second.id));
-    await modal.locator('[name=minutes]').fill('30');
-    await modal.locator('[name=note]').fill('Conferi os resultados dos cálculos.');
-    const localDate=await modal.locator('[name=date]').inputValue();
-    await modal.locator('button[type=submit]').click();await modal.waitFor({state:'hidden'});
-    await page.locator('.project-record').filter({hasText:'Conferi os resultados'}).waitFor();
-    await page.screenshot({path:out+'/project-detail.png',fullPage:true});
-    await post('/sessions/manual',{operation_key:'study-'+Date.now(),subject_id:subject.id,mode:'duration',date:localDate,duration_seconds:600,note:'Exercícios de dimensionamento'});
-    await page.goto(base+`/analytics?activity=project&project_id=${projectId}&start=${localDate}&end=${localDate}`);
-    await page.locator('#history-body tr[data-session-id]').nth(1).waitFor();
-    assert.equal(await page.locator('#history-body tr[data-session-id]').count(),2);
-    assert.equal(await page.locator('[name=project_id]').inputValue(),String(projectId));
-    await page.locator('[name=step_id]').selectOption(String(second.id));
-    await page.locator('#analytics-filters button[type=submit]').click();
-    await page.waitForFunction(()=>document.querySelectorAll('#history-body tr[data-session-id]').length===1);
-    assert.match(await page.locator('#metric-period').innerText(),/00:30:00/);
-    const downloadPromise=page.waitForEvent('download');await page.locator('#export-csv').click();const download=await downloadPromise;
-    await download.saveAs(out+'/filtered-project.csv');
-    const csv=fs.readFileSync(out+'/filtered-project.csv','utf8');assert.match(csv,/Testar os cálculos/);assert.doesNotMatch(csv,/Exercícios de dimensionamento/);
-    await page.locator('[data-edit]').click();
-    await modal.locator('[data-step] option[value="'+first.id+'"]').waitFor({state:'attached'});
-    await modal.locator('[data-step]').selectOption(String(first.id));
-    await modal.locator('[name=reason]').fill('Corrigir a etapa do trabalho');
-    await modal.locator('button[type=submit]').click();await modal.waitFor({state:'hidden'});
-    await page.locator('[name=activity]').selectOption('all');
-    await page.locator('[name=course_id]').selectOption(String(course.id));
-    await page.locator('#analytics-filters button[type=submit]').click();
-    await page.waitForFunction(()=>document.querySelectorAll('#history-body tr[data-session-id]').length===3);
-    assert.match(await page.locator('#subject-chart').innerText(),/Projeto · Site solicitado/);
-    assert.match(await page.locator('#subject-chart').innerText(),/Disciplina · Instalações/);
-    await page.screenshot({path:out+'/combined-analytics.png',fullPage:true});
-    await page.locator('[name=activity]').selectOption('study');
-    await page.waitForFunction(()=>document.querySelectorAll('#history-body tr[data-session-id]').length===1);
-    assert.equal(await page.locator('#metric-period').innerText(),'00:10:00');
-    await page.goto(base+'/projects?project='+projectId);
-    await page.locator('[data-archive]').click();await modal.locator('button[type=submit]').click();await modal.waitFor({state:'hidden'});
-    assert.equal((await get('/projects/'+projectId)).session_count,2);
-    await page.locator('[data-archive]').click();await modal.locator('button[type=submit]').click();await modal.waitFor({state:'hidden'});
-    await page.setViewportSize({width:390,height:844});
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-    await page.screenshot({path:out+'/project-mobile.png',fullPage:true});
-    await page.goto(base+'/projects');await page.locator('.project-card').first().waitFor();
-    await page.screenshot({path:out+'/project-list-mobile.png',fullPage:true});
-    assert.deepEqual(errors,[]);
-    fs.writeFileSync(out+'/browser.json',JSON.stringify({passed:true,errors,projectId,timerSession:session.id,export:out+'/filtered-project.csv'},null,2));
-    console.log(JSON.stringify({passed:true,errors,projectId}));
-  } finally {await browser.close();}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+  const probe=net.createServer();
+  await new Promise(resolve=>probe.listen(0,'127.0.0.1',resolve));
+  const port=probe.address().port;
+  await new Promise(resolve=>probe.close(resolve));
+  const base=`http://127.0.0.1:${port}`;
+  const seed=`from tracker import db\nfrom app import create_app\nimport sys\ndb.initialize(sys.argv[1])\ncreate_app(sys.argv[1]).run(host='127.0.0.1',port=int(sys.argv[2]),debug=False,use_reloader=False)`;
+  const log=require('node:fs').openSync(path.join(testDir,'server.log'),'w');
+  const server=spawn(process.env.PLANO_TEST_PYTHON||'python',['-u','-c',seed,database,String(port)],{
+    cwd:root,windowsHide:true,stdio:['ignore',log,log],env:{...process.env,PYTHONUTF8:'1'},
+  });
+  let browser;
+  try{
+    let ready=false;
+    for(let i=0;i<100;i++){
+      try{const response=await fetch(base+'/api/diagnostics');if(response.ok){ready=true;break;}}catch{}
+      await pause(100);
+    }
+    assert(ready,'test server did not start');
+    browser=await chromium.launch({channel:'msedge',headless:true});
+    const context=await browser.newContext({viewport:{width:1280,height:900}});
+    const page=await context.newPage();
+    const projectResponse=await context.request.post(base+'/api/projects',{data:{name:'Projeto preservado'}});
+    assert(projectResponse.ok(),await projectResponse.text());
+    const project=await projectResponse.json();
+    const stepResponse=await context.request.post(base+`/api/projects/${project.id}/steps`,{data:{name:'Etapa de teste'}});
+    assert(stepResponse.ok(),await stepResponse.text());
+    const step=await stepResponse.json();
+
+    const legacy=await context.request.get(base+`/projects?project=${project.id}`,{maxRedirects:0});
+    assert.equal(legacy.status(),301);
+    assert.equal(legacy.headers().location,'/objectives');
+    await page.goto(base+`/projects?project=${project.id}`);
+    await page.waitForURL('**/objectives');
+    assert.equal(await page.getByRole('heading',{name:'Plano.',exact:true}).innerText(),'Plano.');
+    assert.deepEqual(await page.locator('nav a').allTextContents(),['Hoje','Plano','Disciplinas','Análises']);
+
+    const projects=await (await context.request.get(base+'/api/projects')).json();
+    assert(projects.some(item=>item.id===project.id));
+    const detail=await (await context.request.get(base+`/api/projects/${project.id}`)).json();
+    assert.equal(detail.steps[0].id,step.id);
+    assert.deepEqual(await page.locator('.project-card').count(),0);
+    console.log(JSON.stringify({passed:true,redirect:legacy.status(),projectApiPreserved:true}));
+  }finally{
+    if(browser)await browser.close();
+    if(server.exitCode===null)spawnSync('taskkill',['/PID',String(server.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});

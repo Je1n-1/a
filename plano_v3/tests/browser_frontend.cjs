@@ -42,7 +42,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   page.on('request',r=>{if(/^https?:/.test(r.url())&&!r.url().startsWith(base+'/'))external.push(r.url());});
   await page.exposeFunction('reportCsp',e=>violations.push(e));
   await page.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.reportCsp(e.violatedDirective)));
-  const routes=[['today','/','#start-button'],['subjects','/subjects?course='+courses[0].id,'.subjects-table'],['objectives','/objectives?objective='+goal.id,'[data-action="detail"]'],['projects','/projects','.project-card'],['analytics','/analytics','#history-body tr']];
+  const routes=[['today','/','#start-button'],['subjects','/subjects?course='+courses[0].id,'.subjects-table'],['objectives','/objectives?objective='+goal.id,'[data-action="detail"]'],['projects','/projects','#objectives-overview'],['analytics','/analytics','#history-body tr']];
   const selected=['baseline','global','theme','final'].includes(phase)?routes:routes.filter(([name])=>name===phase);
   const frames=[],contrast=[];
   const get=async route=>(await context.request.get(base+'/api'+route)).json();
@@ -52,7 +52,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    if(name==='analytics')await page.waitForFunction(()=>document.querySelector('#analytics-results').getAttribute('aria-busy')==='false');
    if(phase!=='baseline'){
     assert.equal(await page.locator('.sidebar').count(),0);
-    assert.deepEqual(await page.locator('nav a').allTextContents(),['Hoje','Objetivos','Disciplinas','Projetos','Análises']);
+    assert.deepEqual(await page.locator('nav a').allTextContents(),['Hoje','Plano','Disciplinas','Análises']);
    }
    const themes=['baseline','global'].includes(phase)?['dark']:['dark','light'];
    for(const theme of themes){
@@ -78,25 +78,9 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   }
   if(phase==='projects'||phase==='final'){
    await page.setViewportSize({width:1440,height:1000});await page.goto(base+'/projects');
-   await page.locator('#new-project').click();
-   await page.locator('#common-dialog [name=name]').fill('Projeto criado pela interface');
-   await page.locator('#common-dialog [name=objective]').fill('Conferir criação, edição, etapas e registro de tempo.');
-   await page.locator('#common-dialog button[type=submit]').click();
-   await page.locator('[data-add-step]').waitFor();
-   await page.locator('[data-add-step]').click();await page.locator('#common-dialog [name=name]').fill('Validar protótipo');
-   await page.locator('#common-dialog button[type=submit]').click();await page.locator('[data-complete-step]').check();
-   await page.waitForFunction(()=>document.querySelector('#project-detail .project-progress').textContent.includes('1 de 1'));
-   await page.locator('[data-edit-project]').click();await page.locator('#common-dialog [name=status]').selectOption('completed');
-   await page.locator('#common-dialog button[type=submit]').click();await page.locator('#common-dialog').waitFor({state:'hidden'});
-   await page.locator('[data-manual]').click();await page.locator('#common-dialog [name=minutes]').fill('30');
-   await page.locator('#common-dialog [name=note]').fill('Protótipo verificado.');
-   await page.locator('#common-dialog button[type=submit]').click();await page.locator('.project-record').first().waitFor();
-   assert.match(await page.locator('.project-record').first().innerText(),/Protótipo verificado/);
-   await page.locator('.project-overview a.button.primary').click();await page.waitForFunction(()=>!document.querySelector('#start-button').disabled);
-   assert.equal(await page.locator('#activity-kind').inputValue(),'project');
-   await page.goto(base+'/projects');await page.locator('.project-card').first().waitFor();
-   await page.locator('#project-status').selectOption('completed');await page.locator('#project-search').fill('criado pela interface');
-   assert.equal(await page.locator('.project-card').count(),1);
+   await page.waitForURL('**/objectives');
+   assert.equal(await page.locator('#objectives-overview').count(),1);
+   assert.equal(await page.locator('.project-card').count(),0);
   }
   if(phase==='analytics'||phase==='final'){
    await page.setViewportSize({width:1440,height:1000});await page.goto(base+'/analytics');
@@ -173,7 +157,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    await offlineStorage.locator('#theme-toggle').click();assert.equal(await offlineStorage.locator('html').getAttribute('data-theme'),'light');await isolated.close();
    // Real empty states after narrowing existing filters, then a recoverable server error.
    await page.goto(base+'/subjects');await page.locator('.subjects-table').waitFor();await page.locator('#subject-search').fill('nao-existe-123');assert.match(await page.locator('#subject-results').innerText(),/Nenhuma disciplina/);
-   await page.goto(base+'/projects');await page.locator('.project-card').first().waitFor();await page.locator('#project-search').fill('nao-existe-123');assert.match(await page.locator('#project-cards').innerText(),/Nenhum projeto/);
+   await page.goto(base+'/projects');await page.waitForURL('**/objectives');assert.equal(await page.locator('h1').innerText(),'Plano.');
    await page.goto(base+'/analytics?start=2020-01-01&end=2020-01-02');await page.locator('#analysis-empty').waitFor({state:'visible'});
    await page.route('**/api/analytics?*',r=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Indisponível para teste'})}));
    await page.locator('#reset-filters').click();await page.locator('#analytics-error').filter({hasText:'Indisponível para teste'}).waitFor();

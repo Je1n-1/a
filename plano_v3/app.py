@@ -3,7 +3,7 @@
 import argparse
 import os
 from pathlib import Path
-from flask import Flask, jsonify, render_template, request, url_for
+from flask import Flask, jsonify, redirect, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 from tracker import db
 from tracker.security import protect_request, protect_response
@@ -65,7 +65,7 @@ def create_app(database_path=None):
 
     @app.get("/projects")
     def projects():
-        return render_template("projects.html", page="projects", title="Projetos")
+        return redirect("/objectives", code=301)
 
     @app.get("/analytics")
     def analytics():
@@ -73,7 +73,7 @@ def create_app(database_path=None):
 
     @app.get('/objectives')
     def objectives():
-        return render_template('objectives.html', page='objectives', title='Objetivos')
+        return render_template('objectives.html', page='objectives', title='Plano')
 
     @app.errorhandler(413)
     def too_large(_):

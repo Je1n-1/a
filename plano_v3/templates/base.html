@@ -16,7 +16,7 @@
  <a class="skip" href="#main">Pular para o conteúdo</a>
  <header class="app-header"><div class="app-header-inner">
   <a class="brand" href="/" aria-label="Plano, início">plano<span>.</span></a>
-  <nav class="app-nav" aria-label="Navegação principal">{% for key,url,label,symbol in [('today','/','Hoje','home'),('objectives','/objectives','Objetivos','target'),('subjects','/subjects','Disciplinas','book'),('projects','/projects','Projetos','layers'),('analytics','/analytics','Análises','chart')] %}<a href="{{ url }}" {% if page==key %}aria-current="page"{% endif %}>{{ icon(symbol) }}{{ label }}</a>{% endfor %}</nav>
+  <nav class="app-nav" aria-label="Navegação principal">{% for key,url,label,symbol in [('today','/','Hoje','home'),('objectives','/objectives','Plano','target'),('subjects','/subjects','Disciplinas','book'),('analytics','/analytics','Análises','chart')] %}<a href="{{ url }}" {% if page==key %}aria-current="page"{% endif %}>{{ icon(symbol) }}{{ label }}</a>{% endfor %}</nav>
   <div class="header-tools"><button class="icon-button" id="theme-toggle" type="button" aria-label="Ativar tema claro" title="Ativar tema claro" aria-pressed="false">{{ icon('sun') }}</button><button class="icon-button" id="diagnostics" type="button" aria-label="Backup e armazenamento" title="Backup e armazenamento">{{ icon('database') }}</button></div>
  </div></header>
  <main id="main" tabindex="-1"><div class="topbar"><span class="date-context">{{ icon('calendar') }}<span id="date-label"></span></span><span class="quiet">Seu tempo, com intenção.</span></div>{% block content %}{% endblock %}
