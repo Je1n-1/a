@@ -6,6 +6,7 @@ __pycache__/
 *.db-shm
 *.db-journal
 config.local.json
+drive_token.json
 backups/
 *.sqlite
 *.sqlite3
