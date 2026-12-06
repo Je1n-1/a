@@ -188,28 +188,33 @@ def upload(database_path: Path) -> dict:
         existing = _get_backup_file(service, folder_id)
         media = MediaFileUpload(str(backup_path), mimetype=_DRIVE_MIME, resumable=False)
         metadata = {"name": _DRIVE_FILE_NAME}
-        if existing:
-            result = (
-                service.files()
-                .update(
-                    fileId=existing["id"],
-                    body=metadata,
-                    media_body=media,
-                    fields="id,name,modifiedTime,size",
+        try:
+            if existing:
+                result = (
+                    service.files()
+                    .update(
+                        fileId=existing["id"],
+                        body=metadata,
+                        media_body=media,
+                        fields="id,name,modifiedTime,size",
+                    )
+                    .execute()
                 )
-                .execute()
-            )
-        else:
-            metadata["parents"] = [folder_id]
-            result = (
-                service.files()
-                .create(
-                    body=metadata,
-                    media_body=media,
-                    fields="id,name,modifiedTime,size",
+            else:
+                metadata["parents"] = [folder_id]
+                result = (
+                    service.files()
+                    .create(
+                        body=metadata,
+                        media_body=media,
+                        fields="id,name,modifiedTime,size",
+                    )
+                    .execute()
                 )
-                .execute()
-            )
+        finally:
+            # MediaFileUpload keeps the file handle open after execute(); close
+            # it before TemporaryDirectory removes the SQLite snapshot on Windows.
+            media._fd.close()
 
     logger.info(
         "Backup do Plano enviado ao Drive; arquivo=%s, modificado=%s",

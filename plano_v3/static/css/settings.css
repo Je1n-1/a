@@ -1,0 +1,59 @@
+/* Google Drive settings page */
+body.page-settings .page-heading {
+  margin-top: 28px;
+  margin-bottom: 22px;
+}
+
+body.page-settings #drive-card {
+  max-width: 900px;
+}
+
+#drive-card h2 {
+  margin-bottom: 18px;
+}
+
+.drive-status-content {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.drive-status-content p {
+  margin: 0;
+}
+
+.drive-status-content .form-error {
+  max-width: 100%;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  background: var(--danger-bg);
+  border-radius: var(--radius-sm);
+}
+
+.drive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.header-tools a[aria-current="page"] {
+  color: var(--accent-text);
+  background: var(--accent-bg);
+  border-color: var(--accent);
+}
+
+@media (max-width: 600px) {
+  body.page-settings .page-heading {
+    margin-top: 14px;
+  }
+
+  .drive-actions {
+    width: 100%;
+  }
+
+  .drive-actions .button {
+    width: 100%;
+  }
+}

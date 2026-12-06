@@ -38,6 +38,7 @@ function setBusy(element, busy, label) {
 function render(data) {
   statusRoot.replaceChildren();
   const content = document.createElement('div');
+  content.className = 'drive-status-content';
 
   if (data.authorized) {
     content.append(paragraph('● Google Drive conectado', 'badge green'));
@@ -61,7 +62,7 @@ function render(data) {
     content.append(paragraph(`Sincronização automática: a cada ${data.interval_m || 15} minutos.`));
 
     const actions = document.createElement('div');
-    actions.className = 'actions';
+    actions.className = 'drive-actions';
     actions.append(
       button('Sincronizar agora', 'button primary', async event => {
         const control = event.currentTarget;

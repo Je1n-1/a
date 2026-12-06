@@ -16,3 +16,4 @@ backups/
 recovered/
 /Plano.exe
 /desktop/build/
+/tracker/drive_credentials.json
