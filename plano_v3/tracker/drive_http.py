@@ -17,12 +17,20 @@ def status():
         "interval_m": 15,
     }
     authorized = sync_status["authorized"]
+    try:
+        drive_file = backup_info() if authorized else None
+        drive_error = None
+    except Exception:
+        current_app.logger.exception("Falha ao consultar metadados do Google Drive")
+        drive_file = None
+        drive_error = "Não foi possível consultar o Drive agora. Tente novamente mais tarde."
     return jsonify(
         authorized=authorized,
         last_ok=sync_status["last_ok"],
         last_error=sync_status["last_error"],
         interval_m=sync_status["interval_m"],
-        drive_file=backup_info() if authorized else None,
+        drive_file=drive_file,
+        drive_error=drive_error,
     )
 
 

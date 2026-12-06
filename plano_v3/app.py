@@ -81,6 +81,10 @@ def create_app(database_path=None):
     def objectives():
         return render_template('objectives.html', page='objectives', title='Plano')
 
+    @app.get("/settings/drive")
+    def settings_drive():
+        return render_template("settings.html", page="settings", title="Google Drive")
+
     @app.errorhandler(413)
     def too_large(_):
         limit = 64 if request.endpoint == "storage.recover" else 5

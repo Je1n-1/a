@@ -258,13 +258,9 @@ def download(target_path: Path) -> dict:
 
 def backup_info() -> dict | None:
     """Retorna metadados do backup mais recente, sem criar pasta no Drive."""
-    try:
-        service = _build_service()
-        folder_id = _find_folder(service)
-        return _get_backup_file(service, folder_id) if folder_id else None
-    except Exception as error:  # API, rede, token ou credenciais podem falhar.
-        logger.warning("Não foi possível consultar o backup do Drive: %s", error)
-        return None
+    service = _build_service()
+    folder_id = _find_folder(service)
+    return _get_backup_file(service, folder_id) if folder_id else None
 
 
 class AutoSync:
@@ -303,8 +299,13 @@ class AutoSync:
 
     def sync_now(self) -> dict:
         """Envia uma cópia atual imediatamente; erros são propagados ao chamador."""
-        with self._sync_lock:
-            result = upload(self._db)
+        try:
+            with self._sync_lock:
+                result = upload(self._db)
+        except Exception as error:
+            with self._state_lock:
+                self._last_error = str(error)
+            raise
         with self._state_lock:
             self._last_ok = time.time()
             self._last_error = None

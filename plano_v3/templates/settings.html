@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <p class="eyebrow">BACKUP AUTOMÁTICO</p>
+    <h1>Google Drive<span>.</span></h1>
+    <p class="muted">O banco continua no seu computador. O Plano envia uma cópia para o seu Drive.</p>
+  </div>
+</header>
+
+<section class="card" id="drive-card" aria-labelledby="drive-card-title">
+  <h2 id="drive-card-title">Sincronização do banco</h2>
+  <div id="drive-status" role="status" aria-live="polite">
+    <p class="loading-state">Verificando a conexão com o Google Drive…</p>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script type="module" src="{{ asset('js/settings-drive.js') }}"></script>{% endblock %}
