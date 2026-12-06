@@ -112,3 +112,14 @@ button.objective-status:hover{border-color:var(--accent-text)}.objective-status.
 .objective-deadline-summary small{display:block;margin-bottom:4px;color:var(--muted);font-size:11px}.objective-deadline-summary strong{font-size:15px}.objective-deadline-summary .plan-deadline{margin-top:0}
 .objective-deadline-field{display:block;margin-top:13px;font-size:13px}.objective-deadline-field[hidden]{display:none}.objective-deadline-field input{max-width:260px;margin-top:5px}
 @media(max-width:760px){.objective-create-actions{width:100%}.objective-create-actions .button{flex:1}.objective-tree-actions{align-items:flex-start}.objective-deadline-summary{grid-template-columns:1fr;gap:10px}}
+
+/* Barra de ações para seleção múltipla de afazeres. */
+.batch-bar{position:fixed;z-index:100;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px max(24px,calc((100vw - 1420px)/2));background:var(--panel2);border-top:2px solid var(--accent);box-shadow:0 -4px 24px rgba(0,0,0,.18);flex-wrap:wrap}
+.batch-bar select{min-width:220px;min-height:40px}
+.batch-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#batch-count{font-size:14px;font-weight:600}
+.objective-task.batch-selectable{grid-template-columns:24px minmax(180px,1.4fr) minmax(150px,1.05fr) 80px 88px 116px}
+.objective-task.batch-selectable:hover{background:var(--panel-hover);border-radius:8px}
+.batch-check{width:18px;height:18px;accent-color:var(--accent);flex-shrink:0;cursor:pointer}
+body.objectives-page.batch-mode #objective-detail{padding-bottom:90px}
+@media(max-width:760px){.batch-bar{padding:12px 16px}.batch-bar select{min-width:0;flex:1}.batch-actions{width:100%}.batch-actions .button{flex:1}.objective-task.batch-selectable{grid-template-columns:22px minmax(0,1fr) minmax(0,1fr)}}

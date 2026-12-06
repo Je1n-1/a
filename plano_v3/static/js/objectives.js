@@ -7,6 +7,7 @@ const root = $('#objectives-app');
 const labels = {not_started:'Não iniciado', in_progress:'Em andamento', completed:'Concluído'};
 const kinds = {subject:'Disciplina', topic:'Conteúdo', project:'Projeto', step:'Etapa de projeto'};
 let current = null, objectives = [], currentKind = 'all', busy = false, stageFilter = '', stateFilter = '', requestSequence = 0;
+let batchMode = false, batchSelect = new Set();
 const tasks = () => current?.stages.flatMap(s => s.tasks) || [];
 const progress = value => `<progress class="objective-progress" max="100" value="${value}" aria-label="${value}% concluído">${value}%</progress>`;
 const hours = value => value ? duration(value) : '0 h';
@@ -122,14 +123,17 @@ function renderSelected() {
 }
 function taskRow(t) {
   const requires = t.requires.map(key=>tasks().find(x=>x.task_key===key)).filter(Boolean);
+  const linked = !!t.source;
   const check = t.source
     ? `<span class="objective-check ${t.status==='completed'?'done':''}" title="Conclusão acompanhada no registro vinculado" aria-label="${labels[t.status]} na origem">${t.status==='completed'?'✓':''}</span>`
-    : `<input type="checkbox" data-complete="${t.id}" aria-label="Concluir ${esc(t.title)}" ${t.status==='completed'?'checked':''} ${current.archived_at?'disabled':''}>`;
-  return `<article class="objective-task" id="objective-task-${t.id}" data-task="${t.id}" tabindex="-1">${check}
+    : batchMode
+      ? `<input type="checkbox" class="batch-check" data-task-id="${t.id}" aria-label="Selecionar ${esc(t.title)}" ${batchSelect.has(t.id)?'checked':''}>`
+      : `<input type="checkbox" data-complete="${t.id}" aria-label="Concluir ${esc(t.title)}" ${t.status==='completed'?'checked':''} ${current.archived_at?'disabled':''}>`;
+  return `<article class="objective-task ${batchMode&&!linked?'batch-selectable':''}" id="objective-task-${t.id}" data-task="${t.id}" tabindex="-1">${check}
     <div><h3>${esc(t.title)}</h3><p>${esc(t.description)}</p></div>
     <div class="objective-source">${t.source?sourceLink(t.source):'<span class="muted">Afazer independente</span>'}${t.source&&t.status==='completed'?'<span class="source-completed">✓ Concluído na origem</span>':''}${requires.map(r=>`<button class="objective-requirement ${t.pending_requires.includes(r.task_key)?'pending':''}" data-action="jump" data-task-id="${r.id}" title="Ir para o pré-requisito">${r.needs_review?'Revisar':r.status==='completed'?'✓ Requisito':'Pré-requisito'}: ${esc(r.title)}</button>`).join('')}</div>
     <div class="task-time"><small>Previstas</small>${hours(t.planned_minutes*60)}</div><div class="task-time"><small>Registradas</small>${t.source||t.effective_seconds?hours(t.effective_seconds):'—'}</div>
-    <div class="objective-task-controls"><button class="objective-status ${t.status}" data-action="task" data-task-id="${t.id}" aria-label="Estado e revisão de ${esc(t.title)}">${labels[t.status]} <span aria-hidden="true">⌄</span></button>${t.needs_review?'<span class="objective-review-flag">⚑ Revisar depois</span>':''}</div></article>`;
+    <div class="objective-task-controls"><button class="objective-status ${t.status}" data-action="task" data-task-id="${t.id}" aria-label="Estado e revisão de ${esc(t.title)}" ${batchMode?'disabled':''}>${labels[t.status]} <span aria-hidden="true">⌄</span></button>${t.needs_review?'<span class="objective-review-flag">⚑ Revisar depois</span>':''}</div></article>`;
 }
 function linkedProjectsSection(o) {
   const projects = o.projects || [];
@@ -181,7 +185,7 @@ function renderDetail(reset = false) {
   const fresh = reset || panel.dataset.objective !== String(o.id);
   panel.dataset.objective = o.id;
   panel.innerHTML = `<a class="text-button" href="/objectives?objective=${o.id}" data-action="home">← Meus objetivos</a>
-    <header class="page-heading"><div><p class="eyebrow">${o.archived_at?'OBJETIVO ARQUIVADO':'OBJETIVO DE ESTUDO'}</p><h1>${esc(o.title)}<span>.</span></h1><p class="muted">${esc(o.description)}</p></div><div class="actions"><button class="button secondary" data-action="metadata">Editar</button><button class="button primary" data-action="revise" ${o.archived_at?'disabled':''}>↻ Revisar caminho</button><button class="icon-button" data-action="options" aria-label="Mais opções do objetivo">⋯</button></div></header>
+    <header class="page-heading"><div><p class="eyebrow">${o.archived_at?'OBJETIVO ARQUIVADO':'OBJETIVO DE ESTUDO'}</p><h1>${esc(o.title)}<span>.</span></h1><p class="muted">${esc(o.description)}</p></div><div class="actions"><button class="button secondary" data-action="metadata">Editar</button><button class="button secondary small" data-action="batch-toggle" ${!tasks().some(t=>!t.source)||o.archived_at?'disabled':''}>${batchMode?'Sair da seleção':'Selecionar afazeres'}</button><button class="button primary" data-action="revise" ${o.archived_at?'disabled':''}>↻ Revisar caminho</button><button class="icon-button" data-action="options" aria-label="Mais opções do objetivo">⋯</button></div></header>
     <div class="card objective-summary"><div><small>Progresso do objetivo</small><div class="summary-progress"><strong>${o.progress}%</strong>${progress(o.progress)}</div></div><div><small>Horas previstas</small><strong>${hours(o.planned_minutes*60)}</strong></div><div><small>Horas registradas</small><strong>${hours(o.effective_seconds)}</strong></div><div><small>Próximo afazer</small>${nextTask(o)}</div></div>
     <div class="objective-tools"><h2>Etapas do objetivo</h2><div class="actions"><button class="text-button" data-action="expand">Expandir todas</button><label class="sr-only" for="objective-stage-filter">Filtrar etapa</label><select id="objective-stage-filter"><option value="">Todas as etapas</option>${o.stages.map(s=>`<option value="${s.id}" ${stageFilter===String(s.id)?'selected':''}>${esc(s.title)}</option>`).join('')}</select><label class="sr-only" for="objective-state-filter">Filtrar estado</label><select id="objective-state-filter"><option value="">Todos os estados</option>${Object.entries({...labels,review:'Revisar depois',blocked:'Requisitos pendentes'}).map(([key,title])=>`<option value="${key}" ${stateFilter===key?'selected':''}>${title}</option>`).join('')}</select></div></div>
     <div id="objective-stage-list">${o.stages.filter(s=>!stageFilter||stageFilter===String(s.id)).map(s=>{
@@ -198,6 +202,7 @@ async function loadList() {
   objectives = await api('/objectives'+(params.size?'?'+params:''));
 }
 async function select(id, view='overview', push=true) {
+  if (batchMode && current?.id !== id) exitBatchMode();
   const sequence = ++requestSequence;
   const value = await api('/objectives/'+id);
   if (sequence!==requestSequence) return;
@@ -226,6 +231,63 @@ function jump(id) {
 }
 async function refresh(value) {
   current=value;await loadList();renderTree();renderSelected();renderDetail();
+}
+function exitBatchMode() {
+  batchMode = false;
+  document.body.classList.remove('batch-mode');
+  batchSelect.clear();
+  $('#batch-bar')?.remove();
+  renderDetail();
+}
+function enterBatchMode() {
+  if (!current || current.archived_at || !tasks().some(t => !t.source)) return;
+  batchMode = true;
+  document.body.classList.add('batch-mode');
+  batchSelect.clear();
+  renderDetail();
+  $('#batch-bar')?.remove();
+  const bar = document.createElement('div');
+  bar.id = 'batch-bar';
+  bar.className = 'batch-bar';
+  bar.innerHTML = `<span id="batch-count" role="status">0 afazeres selecionados</span>
+    <div class="batch-actions"><label class="sr-only" for="batch-status">Novo estado dos afazeres selecionados</label>
+      <select id="batch-status"><option value="">Novo estado…</option><option value="in_progress">Marcar em andamento</option><option value="completed">Marcar como concluído</option><option value="not_started">Marcar como não iniciado</option></select>
+      <button class="button primary small" id="batch-apply" disabled>Aplicar</button><button class="button ghost small" id="batch-cancel">Cancelar</button></div>`;
+  document.body.appendChild(bar);
+  $('#batch-cancel').onclick = exitBatchMode;
+  $('#batch-status').onchange = () => {
+    $('#batch-apply').disabled = !$('#batch-status').value || !batchSelect.size;
+  };
+  $('#batch-apply').onclick = async () => {
+    const status = $('#batch-status').value;
+    if (!status || !batchSelect.size || !current || busy) return;
+    const selectedCount = batchSelect.size;
+    busy = true;
+    $('#batch-apply').disabled = true;
+    try {
+      const value = await send(`/objectives/${current.id}/tasks`, {
+        updates: [...batchSelect].map(task_id => ({task_id, status})),
+        version: current.version,
+      }, 'PATCH');
+      await refresh(value);
+      exitBatchMode();
+      toast(`${selectedCount} afazer(es) atualizado(s).`);
+    } catch (caught) {
+      let error = caught;
+      if (error.status === 409) {
+        try {
+          await refresh(await api('/objectives/'+current.id));
+          exitBatchMode();
+          error.message = 'Este objetivo mudou em outra aba. O caminho foi atualizado; selecione novamente os afazeres que deseja alterar.';
+        } catch (refreshError) { error = refreshError; }
+      }
+      fail(error);
+    } finally {
+      busy = false;
+      const apply = $('#batch-apply');
+      if (apply) apply.disabled = !$('#batch-status').value || !batchSelect.size;
+    }
+  };
 }
 async function mutateTask(t, values) {
   const id=current.id, version=current.version;
@@ -321,7 +383,7 @@ root.addEventListener('click',async event=>{
     const action=button.dataset.action;
     if(action==='new'||action==='new-main')await editor.start();
     else if(action==='new-project')await editor.start({plan_kind:'project'});
-    else if(action==='home')await home();
+    else if(action==='home'){if(batchMode)exitBatchMode();await home();}
     else if(action==='detail'){await select(current.id,'detail');}
     else if(action==='jump')jump(Number(button.dataset.taskId));
     else if(action==='expand')$('#objective-detail').querySelectorAll('details[data-stage]').forEach(el=>el.open=true);
@@ -329,6 +391,7 @@ root.addEventListener('click',async event=>{
     else if(action==='manage-projects')await openManageProjects();
     else if(action==='manage-contents')await openManageContents();
     else if(action==='options')options();
+    else if(action==='batch-toggle'){if(batchMode)exitBatchMode();else enterBatchMode();return;}
     else if(action==='task')editTask(tasks().find(t=>t.id===Number(button.dataset.taskId)));
     else if(action==='revise')await editor.revise(current);
     else await editor.action(action,button);
@@ -336,6 +399,13 @@ root.addEventListener('click',async event=>{
 });
 root.addEventListener('change',async event=>{
   const el=event.target;
+  if(el.matches('.batch-check')&&batchMode){
+    const id=Number(el.dataset.taskId);
+    if(el.checked)batchSelect.add(id);else batchSelect.delete(id);
+    $('#batch-count').textContent=`${batchSelect.size} afazeres selecionados`;
+    $('#batch-apply').disabled=!$('#batch-status').value||!batchSelect.size;
+    return;
+  }
   if(el.id==='objective-stage-filter'){stageFilter=el.value;renderDetail();return;}
   if(el.id==='objective-state-filter'){stateFilter=el.value;renderDetail();return;}
   if(el.id==='objectives-archived'){try{current=null;await home();}catch(e){fail(e);}return;}
@@ -346,6 +416,7 @@ root.addEventListener('change',async event=>{
   catch(e){renderDetail();fail(e);}finally{busy=false;}
 });
 async function route() {
+  if(batchMode)exitBatchMode();
   const q=new URLSearchParams(location.search),id=Number(q.get('objective'));
   currentKind=['objective','project'].includes(q.get('kind'))?q.get('kind'):'all';
   $('#objectives-archived').checked=q.get('archived')==='1';
