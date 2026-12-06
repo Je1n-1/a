@@ -22,7 +22,7 @@
   <section class="card" id="selection-card">
    <div class="section-heading"><div><p class="eyebrow">UMA ATIVIDADE DE CADA VEZ</p><h2>Escolha seu foco</h2></div>{{ icon('book') }}</div>
    <form id="start-form">
-    <label>Atividade<select id="activity-kind"><option value="study">Estudar disciplina</option><option value="project">Trabalhar em projeto</option></select></label>
+    <label>Atividade<select id="activity-kind"><option value="study">Estudar disciplina</option><option value="project">Trabalhar em projeto</option><option value="task">Executar afazer</option></select></label>
     <div id="objective-context" hidden>
      <label>Objetivo relacionado <span class="muted">(opcional)</span><select id="today-objective"><option value="">Sem objetivo vinculado</option></select></label>
      <label id="objective-stage-context" hidden>Etapa do plano <span class="muted">(opcional)</span><select id="today-objective-stage"><option value="">Sem etapa específica</option></select></label>
@@ -34,6 +34,9 @@
      <p id="objective-path-error" class="form-error" role="status" hidden></p>
     </div>
     <div id="project-choice" hidden></div>
+    <div id="task-choice" hidden>
+     <p class="field-help">Escolha o objetivo e a etapa. Os afazeres aparecerão para seleção. O tempo ficará registrado sem vínculo com disciplina ou projeto.</p>
+    </div>
     <div id="study-choice">
      <label>Curso<select id="today-course"><option value="">Todos os cursos</option></select></label>
      <label>Buscar disciplina<input id="today-search" type="search" placeholder="Nome, código ou curso"></label>

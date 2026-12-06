@@ -47,23 +47,37 @@ let subjects = [],
 const picker = topicPicker($('#start-topics'), {allowBulk: true});
 const workPicker = projectPicker($('#project-choice'));
 const isProject = () => $('#activity-kind').value === 'project';
+const isTask = () => $('#activity-kind').value === 'task';
 function updateStartAvailability() {
   if (isProject()) {
     const project = $('#project-choice [data-project]');
     $('#start-button').disabled = !project?.value || !!project?.disabled;
+  } else if (isTask()) {
+    $('#start-button').disabled = !$('#today-objective').value;
   } else {
     $('#start-button').disabled = !$('#today-subject').value;
   }
 }
 function activityMode() {
-  $('#study-choice').hidden = isProject();
+  const mode = $('#activity-kind').value;
+  $('#study-choice').hidden = mode !== 'study';
   $('#project-choice').hidden = !isProject();
-  $('#study-choice').querySelectorAll('input,select,button').forEach(x=>x.disabled=isProject());
+  $('#task-choice').hidden = !isTask();
+  $('#study-choice').querySelectorAll('input,select,button').forEach(x=>x.disabled=mode !== 'study');
   $('#project-choice').querySelectorAll('input,select').forEach(x=>x.disabled=!isProject());
-  $('#start-button').innerHTML = icon('play') + (isProject()?' Iniciar trabalho':' Iniciar estudo');
+  $('#objective-context').hidden = !objectivesList.length && !isTask();
+  $('#start-button').innerHTML = icon('play') + (isProject() ? ' Iniciar trabalho' : isTask() ? ' Iniciar execução' : ' Iniciar estudo');
   updateStartAvailability();
 }
-$('#activity-kind').onchange = async () => {activityMode();operationKey=crypto.randomUUID();if(isProject())await workPicker.load();else await prepareTopic();updateStartAvailability();};
+$('#activity-kind').onchange = async () => {
+  activityMode();
+  operationKey = crypto.randomUUID();
+  stageTasksCache = {};
+  selectedTaskKeys.clear();
+  if (isProject()) await workPicker.load();
+  else if (!isTask()) await prepareTopic();
+  updateStartAvailability();
+};
 activityMode();
 $('#project-choice').addEventListener('change',updateStartAvailability);
 const liveSeconds = () => Math.max(0, Math.floor((performance.now() - received) / 1000));
@@ -158,7 +172,7 @@ function choices() {
 }
 function populateObjectives(selectedId = '') {
   const wrap = $('#objective-context'), select = $('#today-objective');
-  wrap.hidden = !objectivesList.length;
+  wrap.hidden = !objectivesList.length && !isTask();
   const children = new Map();
   for (const item of objectivesList) {
     if (item.parent_id != null) {
@@ -349,6 +363,7 @@ $('#today-objective').onchange = async () => {
   stageTasksCache = {};
   selectedTaskKeys.clear();
   await loadObjectivePath($('#today-objective').value);
+  if (isTask()) updateStartAvailability();
 };
 $('#today-objective-stage').onchange = async () => {
   operationKey = crypto.randomUUID();
@@ -377,17 +392,28 @@ $('#subject-queue').onclick = e => {
 $('#start-form').onsubmit = async e => {
   e.preventDefault();
   if (busy) return;
+  const mode = $('#activity-kind').value;
   const selected = $('#today-subject').value;
-  if (!isProject() && !selected) return;
+  if (mode === 'task' && !$('#today-objective').value) return;
+  if (mode === 'study' && !selected) return;
+  if (mode === 'project' && !$('#project-choice [data-project]')?.value) return;
+  let freeTitle = $('#free-title').value;
+  if (mode === 'task' && !freeTitle) {
+    const stageSelect = $('#today-objective-stage');
+    const stageName = stageSelect.options[stageSelect.selectedIndex]?.text;
+    freeTitle = stageName && stageName !== 'Sem etapa específica'
+      ? stageName
+      : ($('#today-objective').options[$('#today-objective').selectedIndex]?.text || 'Execução de afazer');
+  }
   busy = true;
   ++generation;
   $('#start-button').disabled = true;
   $('#timer-error').textContent = '';
   try {
     accept(await send('/timer', {
-      ...(isProject()?workPicker.values():picker.values()),
-      subject_id: isProject() ? null : selected === 'free' ? null : Number(selected),
-      title: $('#free-title').value,
+      ...(mode === 'project' ? workPicker.values() : mode === 'task' ? {} : picker.values()),
+      subject_id: mode === 'study' && selected !== 'free' ? Number(selected) : null,
+      title: freeTitle,
       objective_id: $('#today-objective').value ? Number($('#today-objective').value) : null,
       objective_stage_key: $('#today-objective-stage').value || null,
       objective_task_keys: selectedTaskKeys.size ? [...selectedTaskKeys] : null,
@@ -601,7 +627,7 @@ let returnTimer;
 
 function onReturn() {
   clearTimeout(returnTimer);
-  if (!document.hidden) returnTimer = setTimeout(init, 100);
+  if (!document.hidden) returnTimer = setTimeout(() => loaded ? refresh() : init(), 100);
 }
 window.addEventListener('focus', onReturn);
 window.addEventListener('session-refresh', onReturn);
