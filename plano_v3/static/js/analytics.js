@@ -13,6 +13,7 @@ import {
 let projects = [], steps = [], topics = [],
   subjects = [],
   courses = [],
+  objectivesList = [],
   current = null,
   sequence = 0;
 const form = $('#analytics-filters');
@@ -44,6 +45,25 @@ function stepOptions(selected='') {
   field('step_id').innerHTML='<option value="">Todas as etapas</option>'+steps.filter(s=>!project||s.project_id===Number(project)).map(s=>`<option value="${s.id}">${esc(s.name)}${!project?' · '+esc(projects.find(p=>p.id===s.project_id)?.name||''):''}</option>`).join('');
   field('step_id').value=selected;
 }
+function objectiveOptions(selected = '') {
+  const el = field('objective_id');
+  if (!el) return;
+  const mains = objectivesList.filter(o => !o.parent_id);
+  const children = new Map();
+  objectivesList.filter(o => o.parent_id).forEach(o => {
+    if (!children.has(o.parent_id)) children.set(o.parent_id, []);
+    children.get(o.parent_id).push(o);
+  });
+  const option = o => `<option value="${o.id}">${esc(o.title)}${o.archived_at ? ' (arquivado)' : ''}</option>`;
+  el.innerHTML = '<option value="">Todos os objetivos</option>' + mains
+    .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'))
+    .map(main => {
+      const subs = (children.get(main.id) || []).sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
+      if (!subs.length) return option(main);
+      return `<optgroup label="${esc(main.title)}">${option(main)}${subs.map(option).join('')}</optgroup>`;
+    }).join('');
+  el.value = selected;
+}
 function activityFilters() {
   const work=field('activity').value==='project';
   document.querySelectorAll('[data-study-filter]').forEach(el=>{el.hidden=work;el.querySelector('select').disabled=work;if(work)el.querySelector('select').value='';});
@@ -52,6 +72,7 @@ function activityFilters() {
 }
 field('activity').onchange=()=>{activityFilters();load();};
 field('project_id').onchange=()=>stepOptions();
+field('objective_id').onchange=()=>load();
 
 function query(page) {
   const params = new URLSearchParams(new FormData(form));
@@ -80,7 +101,7 @@ function render(data) {
   }
   $('#analysis-empty').hidden = data.history.total > 0 || data.summary.period.effective_seconds > 0;
   const selected = [];
-  for (const [name, id] of [['course_id','course_id'],['subject_id','subject_id'],['topic_id','topic_id'],['project_id','project_id'],['step_id','step_id']]) {
+  for (const [name, id] of [['course_id','course_id'],['subject_id','subject_id'],['topic_id','topic_id'],['project_id','project_id'],['step_id','step_id'],['objective_id','objective_id']]) {
     if (data.filters[id]) selected.push(field(name).selectedOptions[0]?.textContent || name);
   }
   const range = `${date(data.filters.start)} a ${date(data.filters.end)}`;
@@ -93,7 +114,8 @@ function render(data) {
   charts(data);
   $('#history-body').innerHTML = data.history.rows.length ? data.history.rows.map(r => {
     const partial = r.effective_seconds !== r.total_effective_seconds || r.break_seconds !== r.total_break_seconds || r.rest_seconds !== r.total_rest_seconds;
-    return `<tr data-session-id="${r.id}"><td><strong>${date(r.first_day)}${r.last_day!==r.first_day?' — '+date(r.last_day):''}</strong><small>${r.started_at?esc(timestamp(r.started_at))+'<br>até '+esc(timestamp(r.ended_at)):'Duração informada, sem horários'}</small>${partial?'<small>Trecho no período filtrado</small>':''}</td><td>${r.project_id?'Projeto · ':r.subject_id?'Disciplina · ':''}${esc(r.title)}<small>${esc(r.course_name||(r.project_id?'Projeto independente':'Estudo avulso'))}</small><small class="history-topic">${esc(r.project_id?(r.step_name||'Sem etapa informada'):(r.topic_name||'Sem tópico informado'))}</small>${r.objective_title?`<small class="history-objective">↳ ${esc(r.objective_title)}</small>`:''}${r.objective_stage_title?`<small class="history-objective">Etapa: ${esc(r.objective_stage_title)}</small>`:''}${r.objective_task_title?`<small class="history-objective">Afazer: ${esc(r.objective_task_title)}</small>`:''}</td><td class="history-time">${clock(r.effective_seconds+r.break_seconds+r.rest_seconds)}</td><td class="history-time">${clock(r.break_seconds)}</td><td class="history-time">${clock(r.rest_seconds)}</td><td class="history-time"><strong>${clock(r.effective_seconds)}</strong></td><td>${r.source==='timer'?'Cronômetro':'Manual'}<small>${r.project_id?'Trabalho':r.session_kind==='review'?'Revisão':r.session_kind==='study'?'Estudo':'Tipo não informado'}</small>${r.correction_version>1?'<small>Corrigido · v'+r.correction_version+'</small>':''}</td><td>${esc(r.note)||'<span class="muted">—</span>'}</td><td><details class="history-actions"><summary>Ações</summary><div><a class="button secondary small" href="${activityLink(r)}">${r.project_id?'Trabalhar novamente':'Estudar novamente'}</a><button class="button secondary small" data-edit="${r.id}">Corrigir</button><button class="text-button" data-audit="${r.id}">Alterações (${r.correction_version-1})</button></div></details></td></tr>`;
+    const objectiveContext = [r.objective_title, r.objective_stage_title, r.objective_task_title].filter(Boolean).join(' · ');
+    return `<tr data-session-id="${r.id}"><td><strong>${date(r.first_day)}${r.last_day!==r.first_day?' — '+date(r.last_day):''}</strong><small>${r.started_at?esc(timestamp(r.started_at))+'<br>até '+esc(timestamp(r.ended_at)):'Duração informada, sem horários'}</small>${partial?'<small>Trecho no período filtrado</small>':''}</td><td>${r.project_id?'Projeto · ':r.subject_id?'Disciplina · ':''}${esc(r.title)}<small>${esc(r.course_name||(r.project_id?'Projeto independente':'Estudo avulso'))}</small><small class="history-topic">${esc(r.project_id?(r.step_name||'Sem etapa informada'):(r.topic_name||'Sem tópico informado'))}</small>${objectiveContext?`<small class="history-objective">↳ ${esc(objectiveContext)}</small>`:''}</td><td class="history-time">${clock(r.effective_seconds+r.break_seconds+r.rest_seconds)}</td><td class="history-time">${clock(r.break_seconds)}</td><td class="history-time">${clock(r.rest_seconds)}</td><td class="history-time"><strong>${clock(r.effective_seconds)}</strong></td><td>${r.source==='timer'?'Cronômetro':'Manual'}<small>${r.project_id?'Trabalho':r.session_kind==='review'?'Revisão':r.session_kind==='study'?'Estudo':'Tipo não informado'}</small>${r.correction_version>1?'<small>Corrigido · v'+r.correction_version+'</small>':''}</td><td>${esc(r.note)||'<span class="muted">—</span>'}</td><td><details class="history-actions"><summary>Ações</summary><div><a class="button secondary small" href="${activityLink(r)}">${r.project_id?'Trabalhar novamente':'Estudar novamente'}</a><button class="button secondary small" data-edit="${r.id}">Corrigir</button><button class="text-button" data-audit="${r.id}">Alterações (${r.correction_version-1})</button></div></details></td></tr>`;
   }).join('') : '<tr><td colspan="9" class="muted">Nenhuma sessão corresponde aos filtros.</td></tr>';
   $('#page-info').textContent = `Página ${data.history.page} de ${data.history.pages} · ${data.history.total} sessões · total do período: ${clock(data.summary.period.effective_seconds)}`;
   $('#previous-page').disabled = data.history.page <= 1;
@@ -179,7 +201,7 @@ $('#export-csv').onclick = async () => {
   if (f.course_id) params.set('course_id', f.course_id);
   if (f.subject_id) params.set('subject_id', f.subject_id);
   if (f.topic_id) params.set('topic_id', f.topic_id);
-  for (const key of ['activity','project_id','step_id']) if(f[key])params.set(key,f[key]);
+  for (const key of ['activity','project_id','step_id','objective_id']) if(f[key])params.set(key,f[key]);
   try {
     const response = await fetch('/api/analytics/export.csv?' + params);
     if (!response.ok) {
@@ -202,6 +224,9 @@ $('#export-csv').onclick = async () => {
 async function init() {
   try {
     [courses, subjects, topics, projects, steps] = await Promise.all([api('/courses?archived=1'), api('/subjects?archived=1'), api('/topics?archived=1'),api('/projects?archived=1'),api('/project-steps')]);
+    const catalog = await api('/today?catalog=1');
+    objectivesList = catalog.objectives || [];
+    objectiveOptions();
     field('course_id').innerHTML = '<option value="">Todos os cursos</option>' + courses.map(c => `<option value="${c.id}">${esc(c.name)}${c.archived_at?' (arquivado)':''}</option>`).join('');
     const params = new URLSearchParams(location.search);
     for (const key of ['start', 'end', 'course_id', 'activity'])
@@ -211,6 +236,7 @@ async function init() {
     stepOptions(params.get('step_id')||'');
     subjectOptions(params.get('subject_id') || '');
     topicOptions(params.get('topic_id') || '');
+    objectiveOptions(params.get('objective_id') || '');
     if (['20', '50', '100'].includes(params.get('page_size'))) $('#page-size').value = params.get('page_size');
     await load(params.get('page') || 1);
   } catch (error) {

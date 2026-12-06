@@ -36,6 +36,7 @@ def filters(values):
         "activity": activity,
         "project_id": number(values.get('project_id'), 'Projeto'),
         "step_id": number(values.get('step_id'), 'Etapa'),
+        "objective_id": number(values.get('objective_id'), 'Objetivo'),
         "start": start.isoformat(),
         "end": end.isoformat(),
         "course_id": number(values.get("course_id"), "Curso"),
@@ -76,6 +77,9 @@ def selection(f, *, labels=False):
         if f.get(field):
             where.append('x.' + field + '=?')
             args.append(f[field])
+    if f.get('objective_id'):
+        where.append('x.objective_id=?')
+        args.append(f['objective_id'])
     joins = "FROM session_days d JOIN study_sessions x ON x.id=d.session_id"
     if labels or f["course_id"]:
         joins += " LEFT JOIN subjects s ON s.id=x.subject_id"
@@ -144,6 +148,8 @@ def live_matches(active, f):
     if f["project_id"] and item["project_id"] != f["project_id"]:
         return False
     if f["step_id"] and item["step_id"] != f["step_id"]:
+        return False
+    if f["objective_id"] and item.get("objective_id") != f["objective_id"]:
         return False
     return True
 

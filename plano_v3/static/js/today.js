@@ -28,6 +28,7 @@ let subjects = [],
   reviewSubjects = new Set(),
   courses = [],
   objectivesList = [],
+  suggestions = [],
   timer = null,
   received = 0,
   busy = false,
@@ -80,6 +81,20 @@ $('#activity-kind').onchange = async () => {
 };
 activityMode();
 $('#project-choice').addEventListener('change',updateStartAvailability);
+$('#suggestions-list').addEventListener('click', async e => {
+  const button = e.target.closest('[data-suggestion]');
+  if (!button) return;
+  const suggestion = JSON.parse(button.dataset.suggestion);
+  $('#activity-kind').value = 'task';
+  activityMode();
+  operationKey = crypto.randomUUID();
+  stageTasksCache = {};
+  selectedTaskKeys.clear();
+  populateObjectives(suggestion.objective_id);
+  await loadObjectivePath(suggestion.objective_id, suggestion.stage_key, [suggestion.task_key]);
+  $('#selection-card').scrollIntoView({behavior:'smooth',block:'start'});
+  updateStartAvailability();
+});
 const liveSeconds = () => Math.max(0, Math.floor((performance.now() - received) / 1000));
 const elapsed = () => timer ? timer.effective_seconds + (timer.status === 'running' ? liveSeconds() : 0) : 0;
 const pauses = () => timer ? timer.break_seconds + (timer.status === 'paused' && !timer.rest_active ? liveSeconds() : 0) : 0;
@@ -112,6 +127,26 @@ function paintLiveTotals() {
   $('#week-total-note').textContent = summaryBase.week.active_seconds || extra ? 'Inclui relógio em andamento' : 'Segunda-feira até hoje';
 }
 
+function paintSuggestions() {
+  const card = $('#suggestions-card'), list = $('#suggestions-list');
+  if (!suggestions.length || timer) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  list.innerHTML = suggestions.map(s => {
+    const data = JSON.stringify({
+      objective_id: s.objective_id, stage_key: s.stage_key,
+      task_key: s.task_key, label: s.stage_title || s.objective_title,
+    });
+    return `<div class="suggestion-row"><div class="suggestion-info">
+      <span class="suggestion-objective">${esc(s.parent_title ? `${s.parent_title} › ${s.objective_title}` : s.objective_title)}</span>
+      <strong class="suggestion-task">${esc(s.task_title)}</strong>
+      ${s.stage_title ? `<small class="muted">${esc(s.stage_title)}</small>` : ''}
+    </div><button type="button" class="button secondary small suggestion-start" data-suggestion="${esc(data)}">Iniciar</button></div>`;
+  }).join('');
+}
+
 function paint() {
   publishTimer(timer);
   $('#timer-status').textContent = timer ? (timer.rest_active ? 'Em intervalo' : timer.status === 'paused' ? 'Em pausa curta' : timer.project_id ? 'Em trabalho' : 'Em estudo') : 'Pronto para começar';
@@ -130,6 +165,7 @@ function paint() {
   ${needsReview?'':'<button class="button ghost" data-action="recover">Revisar período</button>'}
   <button class="button ghost" data-action="cancel">Descartar</button>` : '<span class="muted">Escolha seu foco para iniciar.</span>';
   if (busy) $('#timer-actions').querySelectorAll('button').forEach(b => b.disabled = true);
+  paintSuggestions();
   tick();
 }
 
@@ -450,6 +486,15 @@ async function action(target, verb, values = {}) {
     if (verb === 'cancel') toast('Relógio descartado. Nenhum tempo somado ao histórico.');
     if (verb === 'recover') toast('Período confirmado. O relógio está pausado.');
     await recent();
+    if (verb === 'finish') {
+      try {
+        const data = await api('/today');
+        suggestions = data.suggestions || [];
+        paintSuggestions();
+      } catch {
+        /* A sessão já foi salva; mantém as sugestões atuais se a atualização falhar. */
+      }
+    }
   } catch (error) {
     if (error.status === 409) error.message += ' Se este formulário estiver aberto, feche-o e abra novamente com o estado atual.';
     $('#timer-error').textContent = error.message;
@@ -580,6 +625,7 @@ async function init() {
       timer
     } = data);
     objectivesList = data.objectives || [];
+    suggestions = data.suggestions || [];
     const selectedObjective = timer?.objective_id || $('#today-objective').value || '';
     const selectedStage = timer?.objective_stage_key || $('#today-objective-stage').value || '';
     const activeTaskKeys = timer?.objective_task_keys || (timer?.objective_task_key

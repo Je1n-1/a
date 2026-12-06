@@ -25,4 +25,45 @@ def overview(conn: Connection, *, include_catalog: bool = True) -> dict[str, obj
             (SELECT p.title FROM objectives p WHERE p.id=o.parent_id) parent_title
             FROM objectives o WHERE o.archived_at IS NULL
             ORDER BY COALESCE(o.parent_id,o.id),o.parent_id IS NOT NULL,o.id""")]
+        from . import objectives as obj_module
+        sources = obj_module.source_map(conn)
+        suggestions = []
+        roots = conn.execute("""SELECT id FROM objectives
+            WHERE archived_at IS NULL AND parent_id IS NULL
+            ORDER BY updated_at DESC,id DESC LIMIT 10""")
+        for row in roots:
+            if len(suggestions) >= 5:
+                break
+            detail = obj_module.detail(conn, row["id"], sources, include_children=False)
+            task = detail.get("next_task")
+            if task:
+                suggestions.append({
+                    "objective_id": detail["id"], "objective_title": detail["title"],
+                    "parent_title": None, "task_id": task["id"],
+                    "task_key": task["task_key"], "task_title": task["title"],
+                    "stage_key": task.get("stage_key", ""),
+                    "stage_title": task.get("stage_title", ""),
+                    "status": task["status"], "plan_kind": detail.get("plan_kind", "objective"),
+                })
+            else:
+                children = conn.execute("""SELECT id FROM objectives
+                    WHERE parent_id=? AND archived_at IS NULL
+                    ORDER BY updated_at DESC,id DESC""", (detail["id"],))
+                for child in children:
+                    child_detail = obj_module.detail(conn, child["id"], sources)
+                    task = child_detail.get("next_task")
+                    if not task:
+                        continue
+                    suggestions.append({
+                        "objective_id": child_detail["id"],
+                        "objective_title": child_detail["title"],
+                        "parent_title": detail["title"], "task_id": task["id"],
+                        "task_key": task["task_key"], "task_title": task["title"],
+                        "stage_key": task.get("stage_key", ""),
+                        "stage_title": task.get("stage_title", ""),
+                        "status": task["status"],
+                        "plan_kind": child_detail.get("plan_kind", "objective"),
+                    })
+                    break
+        result["suggestions"] = suggestions
     return result

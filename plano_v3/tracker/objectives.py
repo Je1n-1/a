@@ -503,7 +503,7 @@ def batch_update_from_session(conn, objective_id, task_updates):
     return skipped
 
 
-def detail(conn, ident, sources=None):
+def detail(conn, ident, sources=None, *, include_children=True):
     obj = get(conn, 'objectives', ident)
     if obj.get('deadline'):
         try:
@@ -590,12 +590,20 @@ def detail(conn, ident, sources=None):
     obj['next_task'] = (next((t for t in available if t['needs_review']), None)
                         or next((t for t in available if t['status'] == 'in_progress'), None)
                         or next(iter(available), None))
+    if obj['next_task']:
+        next_task = dict(obj['next_task'])
+        stage = next((item for item in stages if any(
+            task['task_key'] == next_task['task_key'] for task in item['tasks'])), None)
+        if stage:
+            next_task['stage_key'] = stage['stage_key']
+            next_task['stage_title'] = stage['title']
+        obj['next_task'] = next_task
     obj['blocked_count'] = sum(t['status'] != 'completed' and bool(t['pending_requires']) for t in tasks)
     obj['projects'] = linked_projects(conn, ident)
     obj['contents'] = linked_contents(conn, ident)
     child_rows = conn.execute(
         'SELECT id FROM objectives WHERE parent_id=? AND archived_at IS NULL', (ident,)
-    ).fetchall()
+    ).fetchall() if include_children else []
     if child_rows and not obj.get('parent_id'):
         child_details = [detail(conn, row['id'], sources) for row in child_rows]
         total = obj['task_count'] + sum(child['task_count'] for child in child_details)

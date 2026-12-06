@@ -82,3 +82,10 @@
 .finish-task-row:last-child{border-bottom:0}
 .finish-task-title{flex:1;font-size:13px;min-width:140px;overflow-wrap:anywhere}
 .finish-task-row select{font-size:12px;max-width:240px}
+.suggestions-card{margin-top:0}
+.suggestion-row{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.suggestion-row:last-child{border-bottom:0}
+.suggestion-info{display:flex;flex-direction:column;gap:3px;flex:1;min-width:160px}
+.suggestion-objective{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.suggestion-task{font-size:14px;line-height:1.3}
+.suggestion-start{flex-shrink:0}

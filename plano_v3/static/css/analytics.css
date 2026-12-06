@@ -33,3 +33,5 @@
 .history-actions{position:static}.history-actions>div{position:static;min-width:150px;display:grid;gap:6px;margin-top:6px;padding:8px;background:var(--panel);border:1px solid var(--border);border-radius:8px}
 
 .history-objective{color:var(--accent-text)!important;font-size:11px;margin-top:2px}
+.analysis-filters [data-objective-filter]{grid-column:span 2}
+@media(max-width:700px){.analysis-filters [data-objective-filter]{grid-column:1/-1}}
