@@ -11,6 +11,7 @@ from tracker.http import api
 from tracker.storage_http import api as storage_api
 from tracker.objectives_http import api as objectives_api
 from tracker.drive_sync import AutoSync
+from tracker.drive_http import api as drive_api
 
 ROOT = Path(__file__).resolve().parent
 
@@ -38,6 +39,7 @@ def create_app(database_path=None):
     app.register_blueprint(api)
     app.register_blueprint(storage_api)
     app.register_blueprint(objectives_api)
+    app.register_blueprint(drive_api)
     app.after_request(protect_response)
 
     @app.before_request
