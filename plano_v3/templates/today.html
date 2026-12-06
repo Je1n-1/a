@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="today-hero">
+ <header class="page-heading"><div><p class="eyebrow">SEU ESPAÇO DE ESTUDO</p><h1>Bom estudo<span>.</span></h1><p class="muted">Escolha seu foco. Registre o tempo que você dedica a aprender.</p></div><button class="button secondary" id="manual-session">{{ icon('plus') }} Registrar tempo passado</button></header>
+ <div class="today-totals" aria-label="Tempo de estudo concluído">
+  <article class="metric-card">{{ icon('clock') }}<div><span>Registrado hoje</span><strong id="today-total">—</strong><small id="today-total-note">Tempo líquido</small></div></article>
+  <article class="metric-card">{{ icon('chart') }}<div><span>Nesta semana</span><strong id="week-total">—</strong><small id="week-total-note">Segunda-feira até hoje</small></div></article>
+  <article class="metric-card deadline-card" id="deadline-card" hidden>{{ icon('target') }}<div><span>Prazos próximos</span><strong id="deadline-count">—</strong><small id="deadline-list"></small></div></article>
+ </div>
+</section>
+<div class="today-layout">
+ <section class="card clock-card">
+  <div class="clock-top"><h2>{{ icon('target') }} Foco agora</h2><span id="timer-status" class="badge">Conectando…</span></div>
+  <div class="clock" aria-label="Tempo líquido da sessão"><svg viewBox="0 0 320 320" aria-hidden="true"><circle class="clock-track" cx="160" cy="160" r="143"/><circle id="clock-progress" cx="160" cy="160" r="143"/></svg><div class="clock-content"><span class="clock-caption">TEMPO LÍQUIDO DA SESSÃO</span><strong id="elapsed">00:00:00</strong><span class="muted" id="clock-hint">Seu próximo passo começa aqui.</span></div></div>
+  <div id="active-title" class="active-title"></div>
+  <div class="clock-meta"><span>Estudo<strong id="effective">0 min</strong></span><span>Pausa curta<strong id="breaks">0 min</strong></span><span>Intervalo<strong id="rests">0 min</strong></span></div>
+  <div id="recovery-notice" class="recovery-notice" hidden role="status"></div>
+  <div id="timer-actions" class="timer-actions"></div>
+  <p class="field-help clock-help">Contagem contínua. O anel se repete a cada hora.</p>
+  <p id="connection-error" class="form-error" role="status"></p><p id="timer-error" class="form-error" role="alert"></p>
+ </section>
+ <div class="study-panel">
+  <section class="card" id="selection-card">
+   <div class="section-heading"><div><p class="eyebrow">UMA ATIVIDADE DE CADA VEZ</p><h2>Escolha seu foco</h2></div>{{ icon('book') }}</div>
+   <form id="start-form">
+    <label>Atividade<select id="activity-kind"><option value="study">Estudar disciplina</option><option value="project">Trabalhar em projeto</option><option value="task">Executar afazer</option></select></label>
+    <div id="objective-context" hidden>
+     <label>Objetivo relacionado <span class="muted">(opcional)</span><select id="today-objective"><option value="">Sem objetivo vinculado</option></select></label>
+     <label id="objective-stage-context" hidden>Etapa do plano <span class="muted">(opcional)</span><select id="today-objective-stage"><option value="">Sem etapa específica</option></select></label>
+     <div id="objective-task-context" hidden>
+      <p class="eyebrow" style="margin:0 0 6px">AFAZERES DA ETAPA</p>
+      <div id="objective-task-list" class="task-checklist" role="group" aria-label="Afazeres da etapa selecionada"></div>
+      <p id="objective-task-help" class="field-help">Marque os afazeres que pretende trabalhar nesta sessão.</p>
+     </div>
+     <p id="objective-path-error" class="form-error" role="status" hidden></p>
+    </div>
+    <div id="project-choice" hidden></div>
+    <div id="task-choice" hidden>
+     <p class="field-help">Escolha o objetivo e a etapa. Os afazeres aparecerão para seleção. O tempo ficará registrado sem vínculo com disciplina ou projeto.</p>
+    </div>
+    <div id="study-choice">
+     <label>Curso<select id="today-course"><option value="">Todos os cursos</option></select></label>
+     <label>Buscar disciplina<input id="today-search" type="search" placeholder="Nome, código ou curso"></label>
+     <div class="subject-selected" aria-live="polite"><span>Foco selecionado</span><strong id="selected-subject-name">Nenhuma disciplina</strong><small id="selected-subject-course">Escolha uma opção na fila abaixo.</small></div>
+     <select id="today-subject" class="visually-hidden" tabindex="-1" aria-hidden="true"><option value="">Escolha uma disciplina na fila</option></select>
+     <div id="subject-queue" class="subject-queue" aria-label="Disciplinas organizadas por prioridade" aria-live="polite"></div>
+     <p id="subject-choice-help" class="field-help"></p>
+     <label id="today-route-wrap" hidden>Roteiro<select id="today-route" aria-label="Roteiro de estudo"></select></label>
+     <p id="today-route-help" class="field-help" hidden></p>
+     <div id="start-topics" hidden></div>
+     <label id="free-label" hidden>Nome do estudo avulso<input id="free-title" maxlength="200" placeholder="Ex.: leitura de um artigo"></label>
+    </div>
+    <div class="start-toolbar"><p class="field-help">O tempo começa quando você iniciar.</p><button class="button primary" id="start-button" disabled>{{ icon('play') }} Iniciar estudo</button></div>
+   </form>
+   <a class="inline-link" href="/subjects">Adicionar ou importar disciplinas {{ icon('arrow') }}</a>
+  </section>
+  <section id="suggestions-card" class="card suggestions-card" hidden>
+   <div class="section-heading"><div><p class="eyebrow">POR ONDE COMEÇAR</p><h2>Próximos afazeres</h2></div></div>
+   <p class="field-help">Sugestões do seu plano. Clique em Iniciar para começar.</p>
+   <div id="suggestions-list"></div>
+  </section>
+ </div>
+</div>
+{% endblock %}
+{% block scripts %}<script type="module" src="{{ asset('js/today.js') }}"></script>{% endblock %}
