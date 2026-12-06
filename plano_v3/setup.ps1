@@ -18,6 +18,20 @@ if (-not (Test-Path '.venv\Scripts\python.exe')) {
 }
 & .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 if ($LASTEXITCODE -ne 0) { throw 'Não foi possível instalar as dependências.' }
+if (-not (Test-Path -LiteralPath $DatabasePath)) {
+    do {
+        $restoreChoice = (Read-Host 'Este computador ainda não tem um banco local. Restaurar o backup do Google Drive? (s/n)').Trim().ToLowerInvariant()
+        if ($restoreChoice -notin @('s', 'n')) { Write-Host 'Responda s para restaurar ou n para criar um banco novo.' }
+    } while ($restoreChoice -notin @('s', 'n'))
+
+    if ($restoreChoice -eq 's') {
+        Write-Host 'Aguarde a autorização no navegador. Se a restauração falhar, o setup será interrompido sem criar um banco vazio.'
+        & .\.venv\Scripts\python.exe restore_from_drive.py --output $DatabasePath
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Restauração do Google Drive não concluída. Nenhum banco novo foi inicializado; confira credenciais, conexão e backup e execute setup.ps1 novamente.'
+        }
+    }
+}
 & .\.venv\Scripts\python.exe app.py --database $DatabasePath --init-db
 if ($LASTEXITCODE -ne 0) { throw 'Inicialização interrompida. Confira o banco informado.' }
 # Resolve também redirecionamentos do Windows; o mesmo caminho será usado no run.ps1.
