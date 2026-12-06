@@ -143,6 +143,31 @@ internal static class Launcher
         if (!Quiet) Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true });
     }
 
+    internal static void TryFinalDriveSync()
+    {
+        try
+        {
+            var request = (HttpWebRequest)WebRequest.Create(Url + "api/drive/sync");
+            request.Method = "POST";
+            request.ContentType = "application/json";
+            request.Headers["X-Plano-Request"] = "1";
+            request.ContentLength = 2;
+            request.Proxy = null;
+            request.Timeout = 15000;
+            request.ReadWriteTimeout = 15000;
+            using (var stream = request.GetRequestStream())
+                stream.Write(new byte[] { 123, 125 }, 0, 2);
+            using (var response = request.GetResponse()) { }
+            WriteLog("Sincronização final com Google Drive concluída.");
+        }
+        catch (Exception error)
+        {
+            // Closing the local app must still work when Drive is offline or
+            // not connected. The server is stopped immediately afterwards.
+            WriteLog("Sincronização final com Google Drive não concluída: " + error.Message);
+        }
+    }
+
     internal static void WriteLog(string line)
     {
         if (line == null || LogPath == null) return;
@@ -203,6 +228,7 @@ internal sealed class TrayContext : ApplicationContext
         if (disposing && !disposed)
         {
             disposed=true;
+            if (!server.HasExited) Launcher.TryFinalDriveSync();
             watch.Stop();watch.Dispose();icon.Visible=false;
             if (icon.ContextMenuStrip != null) icon.ContextMenuStrip.Dispose();
             if (icon.Icon != null) icon.Icon.Dispose();

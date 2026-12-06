@@ -10,6 +10,7 @@ from tracker.security import protect_request, protect_response
 from tracker.http import api
 from tracker.storage_http import api as storage_api
 from tracker.objectives_http import api as objectives_api
+from tracker.drive_sync import AutoSync
 
 ROOT = Path(__file__).resolve().parent
 
@@ -31,6 +32,9 @@ def create_app(database_path=None):
     report = db.diagnostics(path)
     app = Flask(__name__)
     app.config.update(DATABASE_PATH=path, MAX_CONTENT_LENGTH=65 * 1024 * 1024)
+    # The factory exposes the service to API routes, but background work is
+    # started only by the production entry point (not by isolated test apps).
+    app.config["DRIVE_SYNC"] = AutoSync(path, interval_minutes=15)
     app.register_blueprint(api)
     app.register_blueprint(storage_api)
     app.register_blueprint(objectives_api)
@@ -98,6 +102,12 @@ if __name__ == "__main__":
         print("Migrations:", db.initialize(args.database))
         print("Banco:", Path(args.database).resolve())
     else:
-        create_app(args.database).run(
-            host="127.0.0.1", port=args.port, debug=False, use_reloader=False
-        )
+        application = create_app(args.database)
+        drive_sync = application.config["DRIVE_SYNC"]
+        drive_sync.start()
+        try:
+            application.run(
+                host="127.0.0.1", port=args.port, debug=False, use_reloader=False
+            )
+        finally:
+            drive_sync.stop()
