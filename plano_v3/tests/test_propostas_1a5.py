@@ -5,6 +5,7 @@ import csv
 import io
 import tempfile
 import unittest
+from datetime import date, timedelta
 
 from app import create_app
 from tracker import db
@@ -18,7 +19,7 @@ class TodayTaskSuggestions(unittest.TestCase):
         db.initialize(self.path)
         self.client = create_app(self.path).test_client()
 
-    def create_objective(self, title, *, parent_id=None, task_key="primeiro"):
+    def create_objective(self, title, *, parent_id=None, task_key="primeiro", plan_kind="objective", deadline=None):
         document = {"schema_version": 1, "objective": {
             "title": title, "description": "", "stages": [{
                 "key": "fundamentos", "title": "Fundamentos", "tasks": [{
@@ -27,7 +28,9 @@ class TodayTaskSuggestions(unittest.TestCase):
                 }],
             }],
         }}
-        values = {"document": document, "operation_key": f"create-{title}-{task_key}"}
+        values = {"document": document, "operation_key": f"create-{title}-{task_key}", "plan_kind": plan_kind}
+        if deadline is not None:
+            values["deadline"] = deadline
         if parent_id is not None:
             values["parent_id"] = parent_id
         response = self.client.post("/api/objectives", json=values)
@@ -74,6 +77,30 @@ class TodayTaskSuggestions(unittest.TestCase):
 
         self.assertEqual(len(suggestions), 5)
         self.assertEqual(len({item["objective_id"] for item in suggestions}), 5)
+
+    def test_today_returns_only_unarchived_deadlines_within_seven_days(self):
+        today = date.today()
+        overdue = self.create_objective("Prazo vencido", plan_kind="project", deadline=(today-timedelta(days=2)).isoformat())
+        due_today = self.create_objective("Entrega hoje", plan_kind="project", deadline=today.isoformat())
+        due_in_seven = self.create_objective("Entrega em sete dias", plan_kind="project", deadline=(today+timedelta(days=7)).isoformat())
+        too_far = self.create_objective("Entrega futura", plan_kind="project", deadline=(today+timedelta(days=8)).isoformat())
+        archived = self.create_objective("Projeto arquivado", plan_kind="project", deadline=today.isoformat())
+        archived_response = self.client.patch(f"/api/objectives/{archived['id']}", json={
+            "version": archived["version"], "archived": True,
+        })
+        self.assertEqual(archived_response.status_code, 200, archived_response.json)
+
+        response = self.client.get("/api/today")
+
+        self.assertEqual(response.status_code, 200)
+        alerts = response.json["deadline_alerts"]
+        by_id = {item["id"]: item for item in alerts}
+        self.assertEqual(set(by_id), {overdue["id"], due_today["id"], due_in_seven["id"]})
+        self.assertEqual(by_id[overdue["id"]]["days_remaining"], -2)
+        self.assertEqual(by_id[due_today["id"]]["days_remaining"], 0)
+        self.assertEqual(by_id[due_in_seven["id"]]["days_remaining"], 7)
+        self.assertNotIn(too_far["id"], by_id)
+        self.assertNotIn(archived["id"], by_id)
 
     def test_analytics_filters_objective_totals_history_and_csv_once(self):
         parent = self.create_objective("Preparação profissional")

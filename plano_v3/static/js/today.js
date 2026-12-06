@@ -29,6 +29,7 @@ let subjects = [],
   courses = [],
   objectivesList = [],
   suggestions = [],
+  deadlineAlerts = [],
   timer = null,
   received = 0,
   busy = false,
@@ -66,8 +67,9 @@ function activityMode() {
   $('#task-choice').hidden = !isTask();
   $('#study-choice').querySelectorAll('input,select,button').forEach(x=>x.disabled=mode !== 'study');
   $('#project-choice').querySelectorAll('input,select').forEach(x=>x.disabled=!isProject());
-  $('#objective-context').hidden = !objectivesList.length && !isTask();
+  $('#objective-context').hidden = !isTask();
   $('#start-button').innerHTML = icon('play') + (isProject() ? ' Iniciar trabalho' : isTask() ? ' Iniciar execução' : ' Iniciar estudo');
+  paintSuggestions();
   updateStartAvailability();
 }
 $('#activity-kind').onchange = async () => {
@@ -129,7 +131,7 @@ function paintLiveTotals() {
 
 function paintSuggestions() {
   const card = $('#suggestions-card'), list = $('#suggestions-list');
-  if (!suggestions.length || timer) {
+  if (!suggestions.length || timer || !isTask()) {
     card.hidden = true;
     return;
   }
@@ -144,6 +146,24 @@ function paintSuggestions() {
       <strong class="suggestion-task">${esc(s.task_title)}</strong>
       ${s.stage_title ? `<small class="muted">${esc(s.stage_title)}</small>` : ''}
     </div><button type="button" class="button secondary small suggestion-start" data-suggestion="${esc(data)}">Iniciar</button></div>`;
+  }).join('');
+}
+
+function paintDeadlines() {
+  const card = $('#deadline-card'), count = $('#deadline-count'), list = $('#deadline-list');
+  if (!deadlineAlerts.length) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  count.textContent = `${deadlineAlerts.length} ${deadlineAlerts.length===1?'prazo':'prazos'}`;
+  list.innerHTML = deadlineAlerts.map(deadline => {
+    const days = Number(deadline.days_remaining);
+    const cls = days < 0 ? 'deadline-late' : days === 0 ? 'deadline-today' : 'deadline-soon';
+    const label = days < 0
+      ? `Atrasado ${Math.abs(days)} ${Math.abs(days)===1?'dia':'dias'}`
+      : days === 0 ? 'Hoje' : `Em ${days} ${days===1?'dia':'dias'}`;
+    return `<a class="deadline-item ${cls}" href="/objectives?objective=${Number(deadline.id)}&view=detail"><span>${esc(deadline.title)}</span><strong>${label}</strong></a>`;
   }).join('');
 }
 
@@ -208,7 +228,7 @@ function choices() {
 }
 function populateObjectives(selectedId = '') {
   const wrap = $('#objective-context'), select = $('#today-objective');
-  wrap.hidden = !objectivesList.length && !isTask();
+  wrap.hidden = !isTask();
   const children = new Map();
   for (const item of objectivesList) {
     if (item.parent_id != null) {
@@ -450,10 +470,10 @@ $('#start-form').onsubmit = async e => {
       ...(mode === 'project' ? workPicker.values() : mode === 'task' ? {} : picker.values()),
       subject_id: mode === 'study' && selected !== 'free' ? Number(selected) : null,
       title: freeTitle,
-      objective_id: $('#today-objective').value ? Number($('#today-objective').value) : null,
-      objective_stage_key: $('#today-objective-stage').value || null,
-      objective_task_keys: selectedTaskKeys.size ? [...selectedTaskKeys] : null,
-      objective_task_key: selectedTaskKeys.size ? [...selectedTaskKeys][0] : null,
+      objective_id: mode === 'task' && $('#today-objective').value ? Number($('#today-objective').value) : null,
+      objective_stage_key: mode === 'task' ? $('#today-objective-stage').value || null : null,
+      objective_task_keys: mode === 'task' && selectedTaskKeys.size ? [...selectedTaskKeys] : null,
+      objective_task_key: mode === 'task' && selectedTaskKeys.size ? [...selectedTaskKeys][0] : null,
       operation_key: operationKey
     }));
     operationKey = crypto.randomUUID();
@@ -490,7 +510,9 @@ async function action(target, verb, values = {}) {
       try {
         const data = await api('/today');
         suggestions = data.suggestions || [];
+        deadlineAlerts = data.deadline_alerts || [];
         paintSuggestions();
+        paintDeadlines();
       } catch {
         /* A sessão já foi salva; mantém as sugestões atuais se a atualização falhar. */
       }
@@ -626,6 +648,7 @@ async function init() {
     } = data);
     objectivesList = data.objectives || [];
     suggestions = data.suggestions || [];
+    deadlineAlerts = data.deadline_alerts || [];
     const selectedObjective = timer?.objective_id || $('#today-objective').value || '';
     const selectedStage = timer?.objective_stage_key || $('#today-objective-stage').value || '';
     const activeTaskKeys = timer?.objective_task_keys || (timer?.objective_task_key
@@ -658,6 +681,7 @@ async function init() {
     }
     paint();
     paintRecent(data);
+    paintDeadlines();
     $('#connection-error').textContent = timer?.clock_error ? 'O horário do computador voltou no tempo. Corrija o relógio do sistema antes de continuar.' : '';
   } catch (error) {
     if (sequence !== generation) return;

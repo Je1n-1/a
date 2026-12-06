@@ -66,4 +66,12 @@ def overview(conn: Connection, *, include_catalog: bool = True) -> dict[str, obj
                     })
                     break
         result["suggestions"] = suggestions
+        result["deadline_alerts"] = [dict(row) for row in conn.execute("""
+            SELECT id,title,deadline,plan_kind,
+                CAST(julianday(deadline)-julianday(date('now','localtime')) AS INTEGER) days_remaining
+            FROM objectives
+            WHERE archived_at IS NULL AND deadline IS NOT NULL
+              AND julianday(deadline)-julianday(date('now','localtime')) <= 7
+            ORDER BY deadline ASC,id ASC LIMIT 5
+        """)]
     return result
