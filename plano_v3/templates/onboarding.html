@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bem-vindo · plano.</title>
+  <script src="{{ asset('js/theme-init.js') }}"></script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%230d1b2b'/%3E%3Ctext x='10' y='29' font-size='28' font-family='sans-serif' fill='%2354e5b5'%3Ep%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{{ asset('css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ asset('css/app.css') }}">
+  <link rel="stylesheet" href="{{ asset('css/onboarding.css') }}">
+</head>
+<body class="page-onboarding">
+  <main class="onboarding-shell">
+    <div class="onboarding-progress" role="progressbar" aria-label="Etapas de configuração" aria-valuemin="1" aria-valuenow="{{ step }}" aria-valuemax="{{ total }}">
+      {% for i in range(1, total + 1) %}
+        <span class="onboarding-dot{% if i < step %} done{% elif i == step %} active{% endif %}" aria-hidden="true"></span>
+      {% endfor %}
+      <span class="visually-hidden">Etapa {{ step }} de {{ total }}</span>
+    </div>
+
+    {% if step == 1 %}
+    <section class="onboarding-card" id="step-1" aria-labelledby="onboarding-title">
+      <div class="onboarding-brand">plano<span>.</span></div>
+      <h1 id="onboarding-title">Bem-vindo.</h1>
+      <p class="onboarding-desc">O plano. é seu espaço para organizar o que você quer aprender, executar com foco e acompanhar onde seu tempo realmente vai.</p>
+      <ul class="onboarding-features">
+        <li><strong>Plano</strong><span>Defina objetivos e decomponha em afazeres concretos.</span></li>
+        <li><strong>Hoje</strong><span>Escolha o foco, inicie o cronômetro e registre o que fez.</span></li>
+        <li><strong>Disciplinas</strong><span>Organize seus cursos e tópicos de estudo.</span></li>
+        <li><strong>Análises</strong><span>Veja onde seu tempo foi investido.</span></li>
+      </ul>
+      <div class="onboarding-actions"><a href="/onboarding/2" class="button primary">Começar <span aria-hidden="true">→</span></a></div>
+    </section>
+
+    {% elif step == 2 %}
+    <section class="onboarding-card" id="step-2" aria-labelledby="onboarding-title">
+      <div class="onboarding-brand">plano<span>.</span></div>
+      <h1 id="onboarding-title">Como posso te chamar?</h1>
+      <p class="onboarding-desc">Seu nome aparecerá na saudação de Hoje. Você pode mudar depois.</p>
+      <div class="onboarding-form">
+        <label for="user-name-input">Seu nome</label>
+        <input type="text" id="user-name-input" maxlength="80" placeholder="Ex.: Jean" value="{{ user_name }}" autocomplete="given-name" autofocus>
+        <p id="name-error" class="form-error" role="alert" hidden></p>
+      </div>
+      <div class="onboarding-actions">
+        <a href="/onboarding/1" class="button ghost">← Voltar</a>
+        <button type="button" class="button primary" id="btn-name-next">Continuar <span aria-hidden="true">→</span></button>
+      </div>
+    </section>
+
+    {% elif step == 3 %}
+    <section class="onboarding-card" id="step-3" aria-labelledby="onboarding-title">
+      <div class="onboarding-brand">plano<span>.</span></div>
+      <h1 id="onboarding-title">Seus dados, protegidos.</h1>
+      <p class="onboarding-desc">Seus estudos ficam neste computador. Conecte o Google Drive para manter uma cópia de segurança e facilitar a recuperação em outra máquina.</p>
+      <div class="onboarding-drive-info">
+        <div class="drive-feature"><strong>Backup automático</strong><span>A cada 15 minutos e ao fechar o app.</span></div>
+        <div class="drive-feature"><strong>Apenas arquivos do Plano</strong><span>O app acessa somente arquivos que ele mesmo cria no Drive.</span></div>
+        <div class="drive-feature"><strong>Conexão direta com o Google</strong><span>Não há conta do Plano nem servidor intermediário.</span></div>
+      </div>
+      <p id="drive-status-msg" class="onboarding-drive-status" role="status" aria-live="polite"></p>
+      <div class="onboarding-actions">
+        <a href="/onboarding/2" class="button ghost">← Voltar</a>
+        <button type="button" class="button secondary" id="btn-drive-connect">Conectar Google Drive</button>
+        <a href="/onboarding/4" class="button ghost small">Pular por enquanto</a>
+      </div>
+    </section>
+
+    {% else %}
+    <section class="onboarding-card" id="step-4" aria-labelledby="onboarding-title">
+      <div class="onboarding-brand">plano<span>.</span></div>
+      <h1 id="onboarding-title">Tudo pronto{% if user_name %}, {{ user_name }}{% endif %}.</h1>
+      <p class="onboarding-desc">Seu plano. está configurado. Comece criando um objetivo ou importando suas disciplinas.</p>
+      <ol class="onboarding-tips">
+        <li>Vá para <strong>Plano</strong> e crie um objetivo.</li>
+        <li>Em <strong>Disciplinas</strong>, importe seus cursos.</li>
+        <li>Use <strong>Hoje</strong> para registrar seu tempo de estudo.</li>
+      </ol>
+      <p id="finish-error" class="form-error" role="alert" hidden></p>
+      <div class="onboarding-actions"><button type="button" class="button primary" id="btn-finish">Abrir o Plano <span aria-hidden="true">→</span></button></div>
+    </section>
+    {% endif %}
+  </main>
+  <script type="module" src="{{ asset('js/onboarding.js') }}"></script>
+</body>
+</html>

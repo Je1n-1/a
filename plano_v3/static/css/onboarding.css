@@ -1,0 +1,36 @@
+.page-onboarding{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);padding:24px 16px}
+.onboarding-shell{width:100%;max-width:560px;display:flex;flex-direction:column;align-items:center;gap:24px}
+.onboarding-progress{display:flex;align-items:center;gap:10px;min-height:16px}
+.onboarding-dot{width:9px;height:9px;border-radius:999px;background:var(--border);transition:width .2s ease,background .2s ease}
+.onboarding-dot.done{background:var(--accent-bg);box-shadow:inset 0 0 0 1px var(--accent)}
+.onboarding-dot.active{width:28px;border-radius:6px;background:var(--accent)}
+.onboarding-card{width:100%;display:flex;flex-direction:column;gap:18px;padding:36px 40px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);animation:onboarding-enter .22s ease both}
+.onboarding-brand{font-size:21px;font-weight:800;letter-spacing:-.5px;color:var(--text)}
+.onboarding-brand span{color:var(--accent)}
+.onboarding-card h1{margin:0;font-size:28px;line-height:1.18;letter-spacing:-.5px}
+.onboarding-desc{margin:0;color:var(--muted);font-size:15px;line-height:1.6}
+.onboarding-features,.onboarding-tips{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:9px}
+.onboarding-features li{display:flex;flex-direction:column;gap:3px;padding:11px 14px;background:var(--panel2);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:14px;line-height:1.45}
+.onboarding-features strong,.onboarding-tips strong{color:var(--accent-text)}
+.onboarding-features span{color:var(--muted)}
+.onboarding-form{display:flex;flex-direction:column;gap:8px}
+.onboarding-form label{font-size:13px;font-weight:600;color:var(--muted)}
+.onboarding-form input{width:100%;padding:12px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--field);color:var(--text);font:inherit;font-size:18px}
+.onboarding-form input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.onboarding-drive-info{display:flex;flex-direction:column;gap:9px}
+.drive-feature{display:flex;flex-direction:column;gap:3px;padding:11px 14px;background:var(--panel2);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;line-height:1.45}
+.drive-feature strong{font-size:14px;color:var(--text)}
+.drive-feature span{color:var(--muted)}
+.onboarding-drive-status{min-height:20px;margin:0;font-size:14px;font-weight:600;color:var(--muted)}
+.onboarding-drive-status.ok{color:var(--accent-text)}
+.onboarding-drive-status.error{color:var(--danger)}
+.onboarding-tips{counter-reset:onboarding-tips;gap:11px}
+.onboarding-tips li{counter-increment:onboarding-tips;display:flex;align-items:flex-start;gap:11px;color:var(--muted);font-size:14px;line-height:1.5}
+.onboarding-tips li::before{content:counter(onboarding-tips);display:grid;place-items:center;flex:0 0 24px;height:24px;border-radius:50%;background:var(--accent-bg);color:var(--accent-text);font-size:12px;font-weight:700}
+.onboarding-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:3px}
+.onboarding-actions .button{min-height:40px}
+.onboarding-actions .button.ghost:first-child{margin-right:auto}
+.onboarding-actions .button.small{font-size:12px}
+@keyframes onboarding-enter{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:600px){.onboarding-shell{gap:18px}.onboarding-card{padding:26px 22px;gap:15px}.onboarding-card h1{font-size:24px}.onboarding-actions{justify-content:stretch}.onboarding-actions .button{flex:1 1 auto}.onboarding-actions .button.ghost:first-child{margin-right:0}.onboarding-actions #btn-drive-connect{flex-basis:100%}}
+@media(prefers-reduced-motion:reduce){.onboarding-dot,.onboarding-card{transition:none;animation:none}}
