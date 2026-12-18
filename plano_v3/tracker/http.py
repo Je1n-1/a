@@ -170,6 +170,12 @@ def correct_session(conn, ident):
     return corrections.correct(conn, ident, body())
 
 
+@api.put("/sessions/<int:ident>/split")
+@endpoint(True)
+def split_session(conn, ident):
+    return sessions.update_split(conn, ident, body())
+
+
 @api.get("/sessions/<int:ident>/corrections")
 @endpoint()
 def correction_history(conn, ident):

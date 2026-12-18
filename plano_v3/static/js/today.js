@@ -5,6 +5,7 @@ import {
   topicPicker
 } from './topics.js';
 import {loadStudyRoute} from './study-routes.js';
+import {timeSplitMarkup, bindTimeSplit, collectTimeSplit} from './time-split.js';
 import {
   publishTimer,
   notifySessionChange
@@ -172,7 +173,8 @@ function paint() {
   $('#timer-status').textContent = timer ? (timer.rest_active ? 'Em intervalo' : timer.status === 'paused' ? 'Em pausa curta' : timer.project_id ? 'Em trabalho' : 'Em estudo') : 'Pronto para começar';
   $('#timer-status').classList.toggle('green', timer?.status === 'running');
   $('#clock-hint').textContent = timer ? (timer.rest_active ? 'Descanso programado. Retome quando voltar.' : timer.status === 'paused' ? 'Pausa curta em andamento.' : 'Um minuto de cada vez.') : 'Seu próximo passo começa aqui.';
-  $('#active-title').innerHTML = timer ? `<strong>${timer.project_id?'Projeto · ':''}${esc(timer.title)}</strong>${timer.objective_title?`<span class="active-objective">↳ Objetivo: ${esc(timer.objective_title)}</span>`:''}${timer.objective_stage_title?`<span class="active-objective">Etapa: ${esc(timer.objective_stage_title)}</span>`:''}${timer.objective_task_title?`<span class="active-objective">Afazer: ${esc(timer.objective_task_title)}</span>`:''}${(timer.topic_name||timer.step_name)?`<span class="active-topic">${esc(timer.topic_name||timer.step_name)} · ${timer.project_id?'Trabalho':timer.session_kind==='review'?'Revisão':'Estudo'}</span>`:''}<small>${esc(timer.course_name||(timer.project_id?'Projeto independente':'Estudo avulso'))}</small>` : '';
+  const activeTopicNames = timer?.topics?.length ? timer.topics.map(item => item.topic_name) : (timer?.topic_name ? [timer.topic_name] : []);
+  $('#active-title').innerHTML = timer ? `<strong>${timer.project_id?'Projeto · ':''}${esc(timer.title)}</strong>${timer.objective_title?`<span class="active-objective">↳ Objetivo: ${esc(timer.objective_title)}</span>`:''}${timer.objective_stage_title?`<span class="active-objective">Etapa: ${esc(timer.objective_stage_title)}</span>`:''}${timer.objective_task_title?`<span class="active-objective">Afazer: ${esc(timer.objective_task_title)}</span>`:''}${(activeTopicNames.length||timer.step_name)?`<span class="active-topic">${activeTopicNames.length?activeTopicNames.map(esc).join(' · '):esc(timer.step_name)} · ${timer.project_id?'Trabalho':timer.session_kind==='review'?'Revisão':'Estudo'}</span>`:''}<small>${esc(timer.course_name||(timer.project_id?'Projeto independente':'Estudo avulso'))}</small>` : '';
   $('#selection-card').hidden = !!timer;
   const needsReview = timer?.recovery_required;
   $('#recovery-notice').hidden = !needsReview;
@@ -250,9 +252,9 @@ function taskCheckboxHtml(task, checked = false, disabled = false) {
     : task.status === 'in_progress' ? 'Em andamento'
     : task.status === 'completed' ? 'Concluído'
     : 'Não iniciado';
-  const blocked = !disabled && task.status !== 'completed' && task.pending_requires?.length > 0;
-  const title = blocked ? 'Conclua os pré-requisitos para selecionar este afazer.' : '';
-  return `<label class="task-check-item ${checked?'selected':''} ${blocked?'blocked':''}" title="${esc(title)}"><input type="checkbox" data-objective-task="${esc(task.task_key)}" ${checked?'checked':''} ${disabled||blocked?'disabled':''}><span class="task-check-copy"><strong>${esc(task.title)}</strong><small>${esc(status)}${blocked?' · Pré-requisitos pendentes':''}</small></span></label>`;
+  const recommendations = !disabled && task.status !== 'completed' ? (task.pending_titles || []) : [];
+  const recommendation = recommendations.length ? ` · Recomendado antes: ${recommendations.map(esc).join(', ')}` : '';
+  return `<label class="task-check-item ${checked?'selected':''}"><input type="checkbox" data-objective-task="${esc(task.task_key)}" ${checked?'checked':''} ${disabled?'disabled':''}><span class="task-check-copy"><strong>${esc(task.title)}</strong><small>${esc(status)}${recommendation}</small></span></label>`;
 }
 async function fillObjectiveTasks(preselectedKeys = []) {
   const objectiveId = $('#today-objective').value;
@@ -570,9 +572,14 @@ $('#timer-actions').onclick = async e => {
     return;
   }
   if (verb === 'finish') {
-    let topic = null, sessionTasks = [];
+    let finishTopics = [], sessionTasks = [];
     try {
-      if (target.topic_id) topic = (await api('/topics?archived=1&subject_id=' + target.subject_id)).find(t => t.id === target.topic_id);
+      const topicIds = target.topic_ids?.length ? target.topic_ids : (target.topic_id ? [target.topic_id] : []);
+      if (topicIds.length) {
+        const available = await api('/topics?archived=1&subject_id=' + target.subject_id);
+        finishTopics = topicIds.map(id => available.find(t => t.id === id)).filter(Boolean);
+        if (finishTopics.length !== topicIds.length) throw new Error('Não consegui carregar todos os tópicos desta sessão. Atualize e tente novamente.');
+      }
       if (target.objective_id) {
         const data = await api(`/objectives/${target.objective_id}/session-tasks?timer_id=${target.id}`);
         sessionTasks = data.tasks || [];
@@ -587,24 +594,33 @@ $('#timer-actions').onclick = async e => {
         : task.status === 'in_progress' ? 'em andamento' : 'não iniciado';
       return `<div class="finish-task-row"><span class="finish-task-title">${esc(task.title)}</span><select name="task_${task.task_id}" ${task.linked?'disabled title="Status automático: altere na origem vinculada."':''}><option value="">Manter (${current})</option><option value="in_progress">Marcar em andamento</option><option value="completed">Marcar como concluído</option></select>${task.linked?'<small class="muted">Status automático</small>':''}</div>`;
     }).join('')}</fieldset>` : '';
-    return dialog(target.project_id?'Finalizar trabalho':'Finalizar estudo', `<p>Tempo líquido: <strong>${duration(elapsed())}</strong>. O relógio continua no estado atual até confirmar.</p>${taskSection}${topic ? `<p><strong>Tópico: ${esc(target.topic_name)}</strong></p><div class="dialog-grid"><label>Conclusão<select name="completed"><option value="">Manter: ${topic.completed?'concluído':'não concluído'}</option><option value="true">Marcar como concluído</option><option value="false">Marcar como não concluído</option></select></label><label>Revisão<select name="needs_review"><option value="">Manter: ${topic.needs_review?'necessária':'não pendente'}</option><option value="true">Precisa de revisão</option><option value="false">Revisão realizada / sem pendência</option></select></label></div>` : ''}<label>O que fiz nesta sessão <span class="muted">(opcional)</span><textarea name="note" maxlength="5000" placeholder="Ex.: exercícios feitos e dúvidas que ficaram"></textarea></label>`, async values => {
-      const result = {};
-      for (const field of ['completed', 'needs_review'])
-        if (values[field]) result[field] = values[field] === 'true';
+    const splitItems = [
+      ...sessionTasks.map(task => ({kind:'task', key:task.task_key, title:task.title})),
+      ...finishTopics.map(topic => ({kind:'topic', key:topic.id, title:topic.name})),
+    ];
+    const totalSeconds = elapsed();
+    const topicResultSection = finishTopics.length ? `<fieldset class="finish-tasks"><legend>Conclusão e revisão dos tópicos</legend>${finishTopics.map(topic => `<div class="finish-task-row"><strong class="finish-task-title">${esc(topic.name)}</strong><label>Conclusão<select name="topic-${topic.id}-completed"><option value="">Manter: ${topic.completed?'concluído':'não concluído'}</option><option value="true">Marcar como concluído</option><option value="false">Marcar como não concluído</option></select></label><label>Revisão<select name="topic-${topic.id}-needs_review"><option value="">Manter: ${topic.needs_review?'necessária':'sem pendência'}</option><option value="true">Precisa de revisão</option><option value="false">Revisão realizada / sem pendência</option></select></label></div>`).join('')}</fieldset>` : '';
+    const el = dialog(target.project_id?'Finalizar trabalho':'Finalizar estudo', `<p>Tempo líquido: <strong>${duration(totalSeconds)}</strong>. O relógio continua no estado atual até confirmar.</p>${taskSection}${topicResultSection}${timeSplitMarkup(splitItems,totalSeconds)}<label>O que fiz nesta sessão <span class="muted">(opcional)</span><textarea name="note" maxlength="5000" placeholder="Ex.: exercícios feitos e dúvidas que ficaram"></textarea></label>`, async values => {
+      const topic_results = finishTopics.map(topic => {
+        const result = {topic_id: topic.id, version: topic.version};
+        for (const field of ['completed', 'needs_review']) {
+          const value = values[`topic-${topic.id}-${field}`];
+          if (value !== undefined && value !== '') result[field] = value === 'true';
+        }
+        return result;
+      }).filter(result => 'completed' in result || 'needs_review' in result);
       const task_updates = sessionTasks
         .filter(task => !task.linked && values[`task_${task.task_id}`])
         .map(task => ({task_id: task.task_id, status: values[`task_${task.task_id}`]}));
       await action(target, 'finish', {
         note: values.note,
+        time_split: collectTimeSplit(el.querySelector('[data-time-split]')),
         task_updates: task_updates.length ? task_updates : undefined,
-        ...(Object.keys(result).length ? {
-          topic_result: {
-            version: topic.version,
-            ...result
-          }
-        } : {})
+        ...(topic_results.length ? {topic_results} : {})
       });
     }, 'Salvar sessão');
+    bindTimeSplit(el.querySelector('[data-time-split]'), splitItems, totalSeconds);
+    return;
   }
   if (verb === 'cancel') return dialog('Descartar este relógio?', '<p>O tempo desta sessão não entrará no histórico. Use Finalizar se quiser salvá-lo.</p>', async () => action(target, 'cancel'), 'Descartar');
   try {

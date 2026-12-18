@@ -38,6 +38,14 @@ def snapshot(conn, ident, current=None):
         (timer["subject_id"],),
     ).fetchone()
     timer["course_name"] = subject["course_name"] if subject else None
+    topic_rows = conn.execute(
+        "SELECT topic_id,topic_name,position FROM timer_topic_links WHERE timer_id=? ORDER BY position,topic_id",
+        (ident,),
+    ).fetchall()
+    if not topic_rows and timer["topic_id"] is not None:
+        topic_rows = [{"topic_id": timer["topic_id"], "topic_name": timer["topic_name"], "position": 0}]
+    timer["topic_ids"] = [row["topic_id"] for row in topic_rows]
+    timer["topics"] = [dict(row) for row in topic_rows]
     if timer["project_course_id"] is not None:
         timer["course_name"] = get(conn, "courses", timer["project_course_id"])["name"]
     session = conn.execute("SELECT id FROM study_sessions WHERE timer_id=?", (ident,)).fetchone()
@@ -76,6 +84,14 @@ def start(conn, values):
         raise DomainError("Selecione uma disciplina válida.")
     objective_id, objective_title, stage_key, stage_title, task_key, task_title, extra_tasks = _resolve_objective(conn, values)
     new_name = clean(values.get("new_topic_name"), "Nome do tópico")
+    requested_topic_ids = values.get("topic_ids")
+    if requested_topic_ids is not None:
+        if (not isinstance(requested_topic_ids, list) or len(requested_topic_ids) > 300
+                or any(type(item) is not int or item < 1 for item in requested_topic_ids)
+                or len(set(requested_topic_ids)) != len(requested_topic_ids)):
+            raise DomainError("Escolha uma lista válida de tópicos.")
+        if values.get("topic_id") is not None and requested_topic_ids and values["topic_id"] != requested_topic_ids[0]:
+            raise DomainError("O tópico principal precisa ser o primeiro da seleção.")
     previous = conn.execute("SELECT * FROM timers WHERE operation_key=?", (token,)).fetchone()
     if previous:
         stored_keys = [row[0] for row in conn.execute(
@@ -87,8 +103,13 @@ def start(conn, values):
         same_topic = (
             catalog.key(previous["topic_name"] or "") == catalog.key(new_name)
             if new_name
-            else previous["topic_id"] == values.get("topic_id")
+            else previous["topic_id"] == ((requested_topic_ids or [None])[0] if requested_topic_ids is not None else values.get("topic_id"))
         )
+        old_topics = [r[0] for r in conn.execute(
+            "SELECT topic_id FROM timer_topic_links WHERE timer_id=? ORDER BY position,topic_id", (previous["id"],)
+        )]
+        if requested_topic_ids is not None and old_topics != requested_topic_ids:
+            raise DomainError("Identificador já utilizado em outra seleção de tópicos.", 409)
         same_kind = previous["session_kind"] == values.get("session_kind", previous["session_kind"])
         if (previous["subject_id"] != subject_id or not same_topic or not same_kind
                 or previous["project_id"] != values.get("project_id")
@@ -117,7 +138,22 @@ def start(conn, values):
     project = projects.link(conn, values)
     if project["project_id"] is not None:
         title = project["project_name"]
-    topic = topics.link(conn, subject_id, values, allow_create=True)
+    topic_values = dict(values)
+    if requested_topic_ids:
+        topic_values["topic_id"] = requested_topic_ids[0]
+        topic_values.pop("new_topic_name", None)
+    topic = topics.link(conn, subject_id, topic_values, allow_create=True)
+    selected_topics = []
+    if requested_topic_ids is not None:
+        if requested_topic_ids and subject_id is None:
+            raise DomainError("Tópicos só podem ser vinculados ao estudo de uma disciplina.")
+        for topic_id in requested_topic_ids:
+            selected = get(conn, "topics", topic_id)
+            if selected["subject_id"] != subject_id:
+                raise DomainError("Todos os tópicos devem pertencer à disciplina selecionada.")
+            selected_topics.append(selected)
+    elif topic["topic_id"] is not None:
+        selected_topics = [get(conn, "topics", topic["topic_id"])]
     stamp = now()
     ident = conn.execute(
         "INSERT INTO timers(subject_id,title,status,started_at,operation_key,topic_id,topic_name,session_kind,objective_id,objective_title,objective_stage_key,objective_stage_title,objective_task_key,objective_task_title) VALUES (?,?,'running',?,?,?,?,?,?,?,?,?,?,?)",
@@ -137,6 +173,11 @@ def start(conn, values):
             task_title,
         ),
     ).lastrowid
+    if selected_topics:
+        conn.executemany(
+            "INSERT INTO timer_topic_links(timer_id,topic_id,topic_name,position) VALUES (?,?,?,?)",
+            [(ident, row["id"], row["name"], index) for index, row in enumerate(selected_topics)],
+        )
     all_tasks = ([{"task_key": task_key, "task_title": task_title}] if task_key else []) + extra_tasks
     if all_tasks and objective_id and stage_key:
         conn.executemany(
@@ -309,6 +350,17 @@ def transition(conn, ident, action, values, *, _at=None):
             "UPDATE study_sessions SET topic_id=?,topic_name=?,session_kind=?,rest_seconds=? WHERE id=?",
             (timer["topic_id"], timer["topic_name"], timer["session_kind"], totals["rest_seconds"], session_id),
         )
+        timer_topics = conn.execute(
+            "SELECT topic_id,topic_name,position FROM timer_topic_links WHERE timer_id=? ORDER BY position,topic_id",
+            (ident,),
+        ).fetchall()
+        if not timer_topics and timer["topic_id"] is not None:
+            timer_topics = [{"topic_id": timer["topic_id"], "topic_name": timer["topic_name"], "position": 0}]
+        if timer_topics:
+            conn.executemany(
+                "INSERT INTO session_topic_links(session_id,topic_id,topic_name,position) VALUES (?,?,?,?)",
+                [(session_id, row["topic_id"], row["topic_name"], row["position"]) for row in timer_topics],
+            )
         projects.attach(conn, "study_sessions", session_id, timer)
         task_links = conn.execute(
             "SELECT objective_id,stage_key,task_key,task_title FROM timer_task_links WHERE timer_id=?",
@@ -320,11 +372,28 @@ def transition(conn, ident, action, values, *, _at=None):
                 [(session_id, row["objective_id"], row["stage_key"], row["task_key"], row["task_title"])
                  for row in task_links],
             )
-        if values.get("topic_result") is not None:
+        results = values.get("topic_results")
+        if results is not None:
+            if not isinstance(results, list):
+                raise DomainError("Informe os resultados dos tópicos em uma lista.")
+            allowed_topics = {row["topic_id"] for row in timer_topics}
+            seen = set()
+            for result in results:
+                if not isinstance(result, dict) or type(result.get("topic_id")) is not int or result["topic_id"] not in allowed_topics or result["topic_id"] in seen:
+                    raise DomainError("O resultado contém um tópico que não pertence a esta sessão.")
+                seen.add(result["topic_id"])
+                update = {field: result[field] for field in ("version", "completed", "needs_review") if field in result}
+                if "version" not in update or not ({"completed", "needs_review"} & update.keys()):
+                    raise DomainError("Marque conclusão ou revisão explicitamente para salvar uma alteração.")
+                topics.update(conn, result["topic_id"], update)
+        elif values.get("topic_result") is not None:
             if timer["topic_id"] is None or not isinstance(values["topic_result"], dict):
                 raise DomainError("Escolha um tópico para registrar sua conclusão ou revisão.")
             topics.update(conn, timer["topic_id"], values["topic_result"])
         rebuild_days(conn, session_id)
+        if values.get("time_split") is not None:
+            from .time_split import apply as apply_time_split
+            apply_time_split(conn, session_id, values["time_split"])
         task_updates = values.get("task_updates")
         if isinstance(task_updates, list) and task_updates and timer.get("objective_id"):
             from .objectives import batch_update_from_session

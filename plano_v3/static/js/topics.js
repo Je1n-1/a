@@ -20,7 +20,9 @@ export function topicPicker(container, {
   let subject = null,
     sequence = 0,
     loading = false,
-    failed = false;
+    failed = false,
+    groupedSelection = false,
+    availableTopics = [];
   const select = $('[data-topic]', container),
     name = $('[data-topic-name]', container),
     kind = $('[data-kind]', container);
@@ -29,8 +31,11 @@ export function topicPicker(container, {
     const fresh = select.value === 'new';
     $('[data-new-topic]', container).hidden = !fresh;
     name.required = fresh;
-    kind.querySelector('[value=review]').disabled = !select.value;
-    if (!select.value && kind.value === 'review') kind.value = 'study';
+    const hasTopic = groupedSelection
+      ? container.querySelectorAll('[data-topic-choice]:checked').length > 0
+      : !!select.value;
+    kind.querySelector('[value=review]').disabled = !hasTopic;
+    if (!hasTopic && kind.value === 'review') kind.value = 'study';
   }
   select.onchange = changed;
   const picker = {
@@ -38,10 +43,14 @@ export function topicPicker(container, {
       subject = subjectId ? Number(subjectId) : null;
       const request = ++sequence;
       container.hidden = !subject;
+      container.querySelector('.topic-multi-picker')?.remove();
+      select.closest('label').hidden = false;
       select.innerHTML = '<option value="">Sem tópico informado</option>';
       name.value = '';
       kind.value = sessionKind || '';
       failed = false;
+      groupedSelection = Array.isArray(routeGroups);
+      availableTopics = [];
       loading = !!subject;
       select.disabled = loading;
       $('[data-topic-error]', container).textContent = loading ? 'Carregando tópicos…' : '';
@@ -53,16 +62,21 @@ export function topicPicker(container, {
         if (!Array.isArray(rows)) throw new Error('Não foi possível ler os tópicos. Selecione a disciplina novamente.');
         if (Array.isArray(routeGroups)) {
           const allowed = new Set(routeGroups.flatMap(group => group.topics.map(t => t.id)));
-          const groups = routeGroups.map(group => `<optgroup label="${esc(group.label)}">${group.topics.map(t => `<option value="${t.id}">${esc(t.name)} · ${t.needs_review?'Revisão pendente':t.completed?'Concluído':t.effective_seconds>0?'Em andamento':'Não iniciado'}</option>`).join('')}</optgroup>`).join('');
+          availableTopics = routeGroups.flatMap(group => group.topics);
+          const groups = routeGroups.map(group => `<fieldset class="topic-select-group"><legend>${esc(group.label)}</legend>${group.topics.map(t => `<label class="topic-select-option"><input type="checkbox" data-topic-choice value="${t.id}" ${String(selected)===String(t.id)?'checked':''}><span><strong>${esc(t.name)}</strong><small>${t.needs_review?'Revisão pendente':t.completed?'Concluído':t.effective_seconds>0?'Em andamento':'Não iniciado'}</small></span></label>`).join('')}</fieldset>`).join('');
           const unlisted = rows.filter(t => !allowed.has(t.id));
-          const outside = unlisted.length ? `<optgroup label="Fora do roteiro">${unlisted.map(t => `<option value="${t.id}">${esc(t.name)} · ${t.needs_review?'Revisão pendente':t.completed?'Concluído':t.effective_seconds>0?'Em andamento':'Não iniciado'}</option>`).join('')}</optgroup>` : '';
-          select.innerHTML += groups + outside + (allowCreate ? '<option value="new">+ Criar tópico agora</option>' : '');
+          availableTopics.push(...unlisted);
+          const outside = unlisted.length ? `<fieldset class="topic-select-group"><legend>Fora do roteiro</legend>${unlisted.map(t => `<label class="topic-select-option"><input type="checkbox" data-topic-choice value="${t.id}" ${String(selected)===String(t.id)?'checked':''}><span><strong>${esc(t.name)}</strong><small>${t.needs_review?'Revisão pendente':t.completed?'Concluído':t.effective_seconds>0?'Em andamento':'Não iniciado'}</small></span></label>`).join('')}</fieldset>` : '';
+          select.closest('label').hidden = true;
+          container.insertAdjacentHTML('afterbegin', `<div class="topic-multi-picker"><p class="field-help">Selecione um ou mais tópicos para esta sessão. O primeiro selecionado será o principal.</p>${groups}${outside}</div>`);
+          select.innerHTML += allowCreate ? '<option value="new">+ Criar tópico agora</option>' : '';
         } else {
+          select.closest('label').hidden = false;
           select.innerHTML += rows.map(t => `<option value="${t.id}">${esc(t.name)}${t.needs_review ? ' · Revisão necessária' : t.completed ? ' · Concluído' : ''}</option>`).join('') + (allowCreate ? '<option value="new">+ Criar tópico agora</option>' : '');
         }
-        select.value = selected ? String(selected) : '';
+        if (!groupedSelection) select.value = selected ? String(selected) : '';
         kind.value = sessionKind || (legacy ? '' : 'study');
-        if (selected && select.value !== String(selected)) throw new Error('O tópico não está disponível nesta disciplina. Selecione outro.');
+        if (selected && !groupedSelection && select.value !== String(selected)) throw new Error('O tópico não está disponível nesta disciplina. Selecione outro.');
         changed();
         $('[data-topic-error]', container).textContent = '';
       } catch (error) {
@@ -78,6 +92,11 @@ export function topicPicker(container, {
     },
     values() {
       if (loading || failed) throw new Error('Aguarde os tópicos ou selecione a disciplina novamente para tentar carregar.');
+      if (groupedSelection) {
+        const topic_ids = [...container.querySelectorAll('[data-topic-choice]:checked')].map(input => Number(input.value));
+        if (kind.value === 'review' && !topic_ids.length) throw new Error('Selecione ao menos um tópico para registrar uma revisão.');
+        return {topic_id: topic_ids[0] || null, topic_ids, session_kind: kind.value || null};
+      }
       if (!subject) return {
         topic_id: null,
         session_kind: kind.value || (legacy ? null : 'study')
@@ -99,6 +118,13 @@ export function topicPicker(container, {
       onBack: () => el.close(),
       onSaved: async () => {el.close(); if (subject === subjectId) await picker.load(subjectId);}
     });
+  });
+  container.addEventListener('change', e => {
+    if (e.target.matches('[data-topic-choice]')) {
+      const selected = container.querySelectorAll('[data-topic-choice]:checked').length > 0;
+      kind.querySelector('[value=review]').disabled = !selected;
+      if (!selected && kind.value === 'review') kind.value = 'study';
+    }
   });
   return picker;
 }

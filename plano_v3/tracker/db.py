@@ -119,6 +119,8 @@ def diagnostics(path):
             "objective_dependencies",
             "timer_task_links",
             "session_task_links",
+            "session_topic_links",
+            "timer_topic_links",
             "study_routes",
             "study_route_modules",
             "study_route_items",

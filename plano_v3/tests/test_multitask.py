@@ -62,8 +62,8 @@ class MultiTaskObjectiveFlows(unittest.TestCase):
         tasks = {task["task_key"]: task for task in detail["stages"][0]["tasks"]}
         self.assertEqual(detail["effective_seconds"], 120)
         self.assertEqual(detail["stages"][0]["effective_seconds"], 120)
-        self.assertEqual(tasks["planejar"]["effective_seconds"], 120)
-        self.assertEqual(tasks["desenhar"]["effective_seconds"], 120)
+        self.assertEqual(tasks["planejar"]["effective_seconds"], 60)
+        self.assertEqual(tasks["desenhar"]["effective_seconds"], 60)
         self.assertEqual(finished["session_id"], detail["recent"][0]["id"])
 
     def test_finish_updates_selected_independent_tasks_and_skips_automatic_links(self):
@@ -111,7 +111,7 @@ class MultiTaskObjectiveFlows(unittest.TestCase):
         detail = self.client.get(f"/api/objectives/{self.objective['id']}").json
         self.assertEqual(detail["effective_seconds"], 900)
         per_task = {task["task_key"]: task["effective_seconds"] for task in detail["stages"][0]["tasks"]}
-        self.assertEqual((per_task["planejar"], per_task["validar"]), (900, 900))
+        self.assertEqual((per_task["planejar"], per_task["validar"]), (450, 450))
 
     def test_explicit_batch_updates_are_atomic_and_increment_once(self):
         tasks = {task["task_key"]: task for task in self.objective["stages"][0]["tasks"]}

@@ -551,18 +551,38 @@ def detail(conn, ident, sources=None, *, include_children=True):
                       (s['objective_stage_key'] is None and s['objective_task_key'] is None)]
     linked_tasks = {}
     linked_stages = {}
+    task_seconds = {}
+    link_rows = [dict(r) for r in conn.execute('''SELECT l.session_id,l.stage_key,l.task_key,l.allocated_seconds,
+            COALESCE(SUM(d.effective_seconds),0) session_seconds
+        FROM session_task_links l LEFT JOIN session_days d ON d.session_id=l.session_id
+        WHERE l.objective_id=? GROUP BY l.session_id,l.stage_key,l.task_key,l.allocated_seconds''', (ident,))]
+    by_session_links = {}
+    for row in link_rows:
+        linked_tasks.setdefault(row['task_key'], set()).add(row['session_id'])
+        linked_stages.setdefault(row['stage_key'], set()).add(row['session_id'])
+        by_session_links.setdefault(row['session_id'], []).append(row)
+    for session_rows in by_session_links.values():
+        total_weight = sum((row['allocated_seconds'] if row['allocated_seconds'] is not None else 1)
+                           for row in session_rows)
+        session_seconds = session_rows[0]['session_seconds']
+        for row in session_rows:
+            weight = row['allocated_seconds'] if row['allocated_seconds'] is not None else 1
+            task_seconds[row['task_key']] = task_seconds.get(row['task_key'], 0) + session_seconds * weight / total_weight
     for row in conn.execute('SELECT session_id,stage_key,task_key FROM session_task_links WHERE objective_id=?', (ident,)):
         linked_tasks.setdefault(row['task_key'], set()).add(row['session_id'])
         linked_stages.setdefault(row['stage_key'], set()).add(row['session_id'])
     for task in tasks:
         source = task['source']
         direct = [s for s in records if s['objective_id'] == ident and
-                  s['objective_task_key'] == task['task_key']]
+                  s['objective_task_key'] == task['task_key'] and
+                  s['id'] not in linked_tasks.get(task['task_key'], set())]
         direct.extend(s for s in records if s['id'] in linked_tasks.get(task['task_key'], set()))
         matched = [s for s in source_records if source and
                    s[KINDS[source['kind']][1]] == source['id']]
         attributed = {s['id']: s for s in [*direct, *matched]}
-        task['effective_seconds'] = sum(s['effective_seconds'] for s in attributed.values())
+        task['effective_seconds'] = task_seconds.get(task['task_key'], 0) + sum(
+            s['effective_seconds'] for s in matched if s['id'] not in linked_tasks.get(task['task_key'], set())
+        ) + sum(s['effective_seconds'] for s in direct if s['id'] not in linked_tasks.get(task['task_key'], set()))
         if task['status'] == 'not_started' and direct:
             task['status'] = 'in_progress'
         if source and task['status'] == 'not_started' and matched and source['kind'] in ('topic', 'step'):
@@ -570,6 +590,7 @@ def detail(conn, ident, sources=None, *, include_children=True):
     by_key = {t['task_key']: t for t in tasks}
     for task in tasks:
         task['pending_requires'] = [k for k in task['requires'] if by_key[k]['status'] != 'completed' or by_key[k]['needs_review']]
+        task['pending_titles'] = [by_key[key]['title'] for key in task['pending_requires']]
     for stage in stages:
         stage['tasks'] = [t for t in tasks if t['stage_id'] == stage['id']]
         stage['completed'] = sum(t['status'] == 'completed' for t in stage['tasks'])

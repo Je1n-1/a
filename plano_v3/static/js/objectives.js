@@ -96,12 +96,12 @@ function renderTree() {
 }
 function nextTask(o) {
   const task = o.next_task;
-  if (!task) return `<strong class="objective-next">${o.blocked_count?'Confira os pré-requisitos':'Caminho concluído'}</strong>`;
+  if (!task) return `<strong class="objective-next">${o.blocked_count?'Nenhum próximo afazer sugerido':'Caminho concluído'}</strong>`;
   const stage = o.stages.find(s => s.id === task.stage_id);
   return `<button class="objective-next" data-action="jump" data-task-id="${task.id}">${esc(task.title)}</button><span class="objective-next-note">${task.needs_review?'Revisão pendente':`Etapa ${(stage?.position||0)+1} · ${esc(stage?.title||'')}`}</span>`;
 }
 function timeExplanation() {
-  return '<details class="objective-explanation"><summary>Como o progresso e as horas são calculados</summary><p>O percentual considera afazeres concluídos. A revisão é uma marca separada. Itens vinculados acompanham o estado na disciplina ou no projeto.</p><p>As horas vêm das sessões finalizadas dos vínculos atuais, inclusive anteriores ao objetivo. Uma mesma sessão entra uma vez no total do objetivo. Totais de itens ou etapas com vínculos sobrepostos não devem ser somados. Afazeres independentes ainda não recebem tempo; nenhum registro adicional é criado nas Análises.</p></details>';
+  return '<details class="objective-explanation"><summary>Como o progresso e as horas são calculados</summary><p>O percentual considera afazeres concluídos. A revisão é uma marca separada. Itens vinculados acompanham o estado na disciplina ou no projeto.</p><p>O total do objetivo conta cada sessão uma vez. Quando a sessão tem vários afazeres, cada afazer mostra sua fatia do mesmo tempo; por isso, totais de itens ou etapas com vínculos sobrepostos não devem ser somados. As Análises também exibem essas fatias sem criar sessões adicionais.</p></details>';
 }
 function renderSelected() {
   const panel = $('#objective-selected'), o = current;
@@ -131,7 +131,7 @@ function taskRow(t) {
       : `<input type="checkbox" data-complete="${t.id}" aria-label="Concluir ${esc(t.title)}" ${t.status==='completed'?'checked':''} ${current.archived_at?'disabled':''}>`;
   return `<article class="objective-task ${batchMode&&!linked?'batch-selectable':''}" id="objective-task-${t.id}" data-task="${t.id}" tabindex="-1">${check}
     <div><h3>${esc(t.title)}</h3><p>${esc(t.description)}</p></div>
-    <div class="objective-source">${t.source?sourceLink(t.source):'<span class="muted">Afazer independente</span>'}${t.source&&t.status==='completed'?'<span class="source-completed">✓ Concluído na origem</span>':''}${requires.map(r=>`<button class="objective-requirement ${t.pending_requires.includes(r.task_key)?'pending':''}" data-action="jump" data-task-id="${r.id}" title="Ir para o pré-requisito">${r.needs_review?'Revisar':r.status==='completed'?'✓ Requisito':'Pré-requisito'}: ${esc(r.title)}</button>`).join('')}</div>
+    <div class="objective-source">${t.source?sourceLink(t.source):'<span class="muted">Afazer independente</span>'}${t.source&&t.status==='completed'?'<span class="source-completed">✓ Concluído na origem</span>':''}${requires.map(r=>`<button class="objective-requirement ${t.pending_requires.includes(r.task_key)?'pending':''}" data-action="jump" data-task-id="${r.id}" title="Ir para o afazer recomendado">${t.pending_requires.includes(r.task_key)?'Recomendado antes':r.needs_review?'Revisar':'✓ Pré-requisito'}: ${esc(r.title)}</button>`).join('')}</div>
     <div class="task-time"><small>Previstas</small>${hours(t.planned_minutes*60)}</div><div class="task-time"><small>Registradas</small>${t.source||t.effective_seconds?hours(t.effective_seconds):'—'}</div>
     <div class="objective-task-controls"><button class="objective-status ${t.status}" data-action="task" data-task-id="${t.id}" aria-label="Estado e revisão de ${esc(t.title)}" ${batchMode?'disabled':''}>${labels[t.status]} <span aria-hidden="true">⌄</span></button>${t.needs_review?'<span class="objective-review-flag">⚑ Revisar depois</span>':''}</div></article>`;
 }

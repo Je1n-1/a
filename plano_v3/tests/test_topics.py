@@ -117,6 +117,42 @@ class TopicFlows(unittest.TestCase):
         self.assertEqual(self.client.get("/api/topics?review=1").json, [])
         self.assertEqual(self.client.get("/api/sessions/recent").json[0]["session_kind"], "review")
 
+    def test_timer_can_link_multiple_topics_and_update_only_explicit_results(self):
+        first = self.post("/topics", {"subject_id": self.subject, "name": "Circuitos série"})
+        second = self.post("/topics", {"subject_id": self.subject, "name": "Circuitos paralelo"})
+        start = self.timer_at("13:00:00", "/timer", {
+            "operation_key": "multi-topic", "subject_id": self.subject,
+            "topic_ids": [first["id"], second["id"]],
+        })
+        self.assertEqual(start["topic_id"], first["id"])
+        self.assertEqual(start["topic_ids"], [first["id"], second["id"]])
+        self.assertEqual([row["topic_name"] for row in start["topics"]], [first["name"], second["name"]])
+        result = self.timer_at("13:10:00", f"/timer/{start['id']}/finish", {
+            "version": start["version"],
+            "topic_results": [
+                {"topic_id": first["id"], "version": first["version"], "completed": True},
+                {"topic_id": second["id"], "version": second["version"], "needs_review": True},
+            ],
+        })
+        self.assertEqual(result["effective_seconds"], 600)
+        topics = {row["id"]: row for row in self.client.get("/api/topics").json}
+        self.assertEqual((topics[first["id"]]["completed"], topics[first["id"]]["needs_review"]), (1, 0))
+        self.assertEqual((topics[second["id"]]["completed"], topics[second["id"]]["needs_review"]), (0, 1))
+        session = self.client.get(f"/api/sessions/{result['session_id']}").json
+        self.assertEqual(session["effective_seconds"], 600)
+        with closing(db.connect(self.path)) as conn:
+            linked = conn.execute("SELECT topic_id,position FROM session_topic_links WHERE session_id=? ORDER BY position", (result["session_id"],)).fetchall()
+        self.assertEqual([(row["topic_id"], row["position"]) for row in linked], [(first["id"], 0), (second["id"], 1)])
+
+    def test_multi_topic_selection_rejects_topic_from_another_subject(self):
+        topic = self.topic()
+        response = self.client.post("/api/timer", json={
+            "operation_key": "wrong-subject-multi", "subject_id": self.other,
+            "topic_ids": [topic["id"]],
+        })
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIsNone(self.client.get("/api/timer").json)
+
     def test_invalid_links_and_failed_inline_creation_roll_back(self):
         topic = self.topic()
         self.post(
@@ -266,7 +302,7 @@ class TopicFlows(unittest.TestCase):
         old_bytes = old.read_bytes()
         result = upgrade(old, Path(self.temp.name) / "backups")
         verify_preserved(old, before)
-        self.assertEqual(result["applied"], ["0004_topics", "0005_scheduled_break", "0006_rest_time", "0007_projects", "0008_catalog_concurrency", "0009_objectives", "0010_study_routes", "0011_project_trash", "0012_objective_project_link", "0013_objective_hierarchy", "0014_objective_content_links", "0015_plan_kind", "0016_session_objective", "0017_objective_task_context", "0018_timer_task_links"])
+        self.assertEqual(result["applied"], ["0004_topics", "0005_scheduled_break", "0006_rest_time", "0007_projects", "0008_catalog_concurrency", "0009_objectives", "0010_study_routes", "0011_project_trash", "0012_objective_project_link", "0013_objective_hierarchy", "0014_objective_content_links", "0015_plan_kind", "0016_session_objective", "0017_objective_task_context", "0018_timer_task_links", "0019_session_time_split", "0020_timer_topic_links"])
         previous = create_app(old).test_client().get("/api/sessions/1").json
         self.assertIsNone(previous["topic_id"])
         self.assertIsNone(previous["session_kind"])

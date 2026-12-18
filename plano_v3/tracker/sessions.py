@@ -79,6 +79,16 @@ def daily_allocation(conn, session):
 def detail(conn, ident):
     session = get(conn, "study_sessions", ident)
     session["daily_allocation"] = daily_allocation(conn, session)
+    session["task_links"] = [dict(r) for r in conn.execute(
+        "SELECT task_key AS key,task_title AS title,allocated_seconds FROM session_task_links WHERE session_id=? ORDER BY rowid", (ident,)
+    )]
+    session["topic_links"] = [dict(r) for r in conn.execute(
+        "SELECT topic_id AS key,topic_name AS title,allocated_seconds FROM session_topic_links WHERE session_id=? ORDER BY position,topic_id", (ident,)
+    )]
+    if not session["task_links"] and session.get("objective_task_key"):
+        session["task_links"] = [{"key":session["objective_task_key"],"title":session.get("objective_task_title") or "Afazer","allocated_seconds":None}]
+    if not session["topic_links"] and session.get("topic_id") is not None:
+        session["topic_links"] = [{"key":session["topic_id"],"title":session.get("topic_name") or "Tópico","allocated_seconds":None}]
     return session
 
 
@@ -165,4 +175,15 @@ def manual(conn, values):
         )
     conn.execute('UPDATE study_sessions SET request_signature=? WHERE id=?', (request_signature, ident))
     rebuild_days(conn, ident)
+    if values.get("time_split") is not None:
+        from .time_split import apply as apply_time_split
+        apply_time_split(conn, ident, values["time_split"])
     return detail(conn, ident)
+
+
+def update_split(conn, ident, values):
+    session = get(conn, "study_sessions", ident)
+    if type(values.get("version")) is not int or values["version"] != session["time_split_version"]:
+        raise DomainError("A divisão mudou em outra aba. Reabra a sessão antes de salvar.", 409)
+    from .time_split import apply as apply_time_split
+    return apply_time_split(conn, ident, values.get("time_split"))

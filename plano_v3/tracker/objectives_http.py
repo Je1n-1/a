@@ -139,4 +139,5 @@ def stage_tasks(conn, ident, stage_key):
         'task_key': task['task_key'], 'title': task['title'], 'status': task['status'],
         'id': task['id'], 'needs_review': task['needs_review'],
         'pending_requires': task['pending_requires'],
+        'pending_titles': task['pending_titles'],
     } for task in stage['tasks']]}
